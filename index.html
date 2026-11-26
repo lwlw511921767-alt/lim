@@ -16,6 +16,7 @@
     .btn-primary{white-space:normal}.btn-primary .id{color:#d2e6dc}
     .booking-panel{background:var(--paper);border:1px solid var(--line);border-radius:18px;padding:18px;margin-bottom:24px;box-shadow:var(--shadow)}.booking-heading{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-bottom:14px}.booking-heading h3{margin:0;font-size:16px}.booking-heading h3 .id{font-weight:450}.booking-heading p{margin:4px 0 0;color:var(--muted);font-size:12px}.booking-heading>strong{font-size:13px;white-space:nowrap;color:var(--green)}.booking-rooms{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:9px}.booking-card{border:1px solid var(--line);border-radius:12px;background:#f8f8f3;padding:7px;display:grid;gap:6px;align-content:start}.booking-card.reserved{background:#e8f2eb;border-color:#9fc5aa}.booking-room{width:100%;min-height:52px;border:1px solid var(--line);border-radius:9px;background:#fffefa;color:var(--ink);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;padding:6px}.booking-room:disabled{cursor:default;opacity:1}.booking-room .room-number{font-size:17px;font-weight:750}.booking-room .room-state{font-size:10px;color:var(--muted)}.booking-room.reserved{background:#e8f2eb;border-color:#9fc5aa;color:#286447}.booking-room.reserved .room-state{color:#286447;font-weight:700}.booking-arrival{display:grid;gap:3px;font-size:10px;color:var(--muted)}.booking-arrival input{width:100%;min-height:32px;border:1px solid #dfe4dc;border-radius:8px;padding:4px 6px;background:#fffefa;color:var(--ink);font:13px -apple-system,BlinkMacSystemFont,sans-serif}.booking-arrival strong{color:var(--green);font-size:13px}.booking-arrival .arrival-missing{font-size:10px;color:var(--orange)}.booking-status{font-size:12px;color:var(--muted);margin-top:10px;min-height:18px}.booking-status.error{color:var(--red)}.booking-admin{border-top:1px solid var(--line);margin-top:14px;padding-top:11px}.booking-admin summary{cursor:pointer;color:var(--green);font-size:12px;font-weight:700}.booking-help{font-size:12px;color:var(--muted);margin:9px 0}.manager-auth{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto auto;gap:9px;align-items:end}.manager-auth .field label{font-size:11px}.manager-auth input{height:40px}.manager-auth .btn{height:40px;min-height:40px;padding:0 12px;font-size:12px}.manager-session{display:flex;align-items:center;gap:12px;font-size:12px;color:var(--muted)}.manager-session[hidden]{display:none}
     @media(max-width:720px){.booking-rooms{grid-template-columns:repeat(3,minmax(0,1fr))}.manager-auth{grid-template-columns:1fr 1fr}.manager-auth .btn{width:100%}.booking-heading{flex-direction:column;gap:5px}}.shell{padding:22px 16px 40px}.top{align-items:flex-start}.top-right{font-size:11px}.top-right .live-dot{font-size:13px}.intro{align-items:flex-start;flex-direction:column}.stats{grid-template-columns:repeat(2,1fr);gap:8px}.stat{padding:12px}.stat strong{font-size:21px}.composer{grid-template-columns:1fr}.composer .btn{width:100%}.cards{grid-template-columns:1fr}.timer{font-size:29px}.history-item{flex-direction:column;gap:4px}}
+    .booking-date{display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px;margin:0 0 14px;font-size:13px;font-weight:650}.booking-date input{min-height:44px;width:auto;max-width:100%;font:inherit}
   </style>
 </head>
 <body>
@@ -32,7 +33,8 @@
       <div class="stat"><span>今日已完成换碟<small class="id">Penggantian piring selesai hari ini</small></span><strong id="doneCount">0</strong></div>
     </section>
     <section class="booking-panel" aria-labelledby="bookingTitle">
-      <div class="booking-heading"><div><h3 id="bookingTitle">今日已预定包厢<small class="id">Ruang VIP yang dipesan hari ini</small></h3><p>手机更新后，服务员页面会实时显示 / Status tersinkron otomatis ke semua perangkat</p></div><strong id="bookingCount">已预定 0 间</strong></div>
+      <div class="booking-heading"><div><h3 id="bookingTitle">包厢预定<small class="id">Reservasi ruang VIP</small></h3><p>按所选日期显示包厢预定（帝力时间） / Reservasi berdasarkan tanggal yang dipilih (waktu Dili)</p></div><strong id="bookingCount">读取中… / Memuat…</strong></div>
+      <label class="booking-date" for="bookingDate">预定日期 / Tanggal reservasi <input type="date" id="bookingDate" required></label>
       <div id="bookingRooms" class="booking-rooms" aria-live="polite"></div>
       <div id="bookingStatus" class="booking-status" role="status">正在连接共享预定表…</div>
       <details class="booking-admin"><summary>管理员登录 / Masuk administrator</summary>
@@ -116,19 +118,23 @@
       const SUPABASE_PUBLISHABLE_KEY='sb_publishable_mIT2IthpSiywib10aYsxGQ_YOUiKs36';
       const ROOM_IDS=['111','333','666','777','888','999'];
       const $=id=>document.getElementById(id);
-      const status=$('bookingStatus'),roomsEl=$('bookingRooms'),countEl=$('bookingCount');
+      const status=$('bookingStatus'),roomsEl=$('bookingRooms'),countEl=$('bookingCount'),dateInput=$('bookingDate');
+      const bookingDateFormat=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Dili',year:'numeric',month:'2-digit',day:'2-digit'});
+      const bookingToday=()=>bookingDateFormat.format(new Date());
+      let today=bookingToday(),selectedDate=today;
       let client=null,sessionUser=null,bookings={},channel=null,channelDate='',busy=new Set(),arrivalColumnAvailable=true;
+      let bookingRequest=0,bookingsReady=false,bookingsFailed=false;
       const cn=message=>{status.textContent=message;status.classList.remove('error')};
-      const err=message=>{status.textContent=message;status.classList.add('error')};
-      function localDate(){const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`}
+    const err=message=>{status.textContent=message;status.classList.add('error')};
       function escapeText(x){const e=document.createElement('span');e.textContent=String(x);return e.innerHTML}
       function render(){
         const booked=ROOM_IDS.filter(room=>bookings[room]?.is_reserved===true);
-        countEl.textContent=`已预定 ${booked.length} 间 / Dipesan ${booked.length}`;
+        countEl.textContent=bookingsReady?`已预定 ${booked.length} 间 / Dipesan ${booked.length}`:bookingsFailed?'读取失败 / Gagal memuat':'读取中… / Memuat…';
         roomsEl.innerHTML=ROOM_IDS.map(room=>{
-          const row=bookings[room]||{},reserved=row.is_reserved===true,saving=busy.has(room),time=String(row.arrival_time||'').slice(0,5);
+          const row=bookings[room]||{},reserved=bookingsReady&&row.is_reserved===true,saving=busy.has(selectedDate+':'+room),time=String(row.arrival_time||'').slice(0,5);
           const arrival=reserved?(sessionUser?(arrivalColumnAvailable?`<label class="booking-arrival">到场时间 / Jam tiba<input type="time" data-arrival-time="${room}" value="${time}" aria-label="包厢 ${room} 预定到场时间" ${saving?'disabled':''}></label>`:`<div class="booking-arrival"><span>到场时间 / Jam tiba</span><span class="arrival-missing">请先添加到场时间字段</span></div>`):`<div class="booking-arrival"><span>到场时间 / Jam tiba</span><strong>${arrivalColumnAvailable?(time||'待填写 / Belum diisi'):'待配置'}</strong></div>`):'';
-          return `<div class="booking-card ${reserved?'reserved':''}"><button type="button" class="booking-room ${reserved?'reserved':''}" data-book-room="${room}" aria-pressed="${reserved}" ${!sessionUser||saving?'disabled':''}><span class="room-number">${room}</span><span class="room-state">${saving?'保存中…':reserved?'已预定 / Dipesan':'未预定 / Tersedia'}</span></button>${arrival}</div>`;
+          const state=saving?'保存中…':!bookingsReady?'—':reserved?'已预定 / Dipesan':'未预定 / Tersedia';
+          return `<div class="booking-card ${reserved?'reserved':''}"><button type="button" class="booking-room ${reserved?'reserved':''}" data-book-room="${room}" aria-pressed="${reserved}" ${!sessionUser||saving||!bookingsReady?'disabled':''}><span class="room-number">${room}</span><span class="room-state">${state}</span></button>${arrival}</div>`;
         }).join('');
         const form=$('managerAuthForm'),managerSession=$('managerSession');
         form.hidden=!!sessionUser;managerSession.hidden=!sessionUser;
@@ -136,42 +142,51 @@
       }
       async function loadBookings(){
         if(!client){err('共享同步暂不可用，请检查网络 / Sinkronisasi belum tersedia. Periksa koneksi internet.');return}
-        const date=localDate();
+        const date=selectedDate,request=++bookingRequest;
         let result=await client.from('meet_room_reservations').select('room,is_reserved,arrival_time').eq('reservation_date',date);
-        if(result.error&&(/arrival_time/i.test(result.error.message)||result.error.code==='PGRST204'||result.error.code==='42703')){
-          arrivalColumnAvailable=false;
+        const hasArrival=!(result.error&&(/arrival_time/i.test(result.error.message)||result.error.code==='PGRST204'||result.error.code==='42703'));
+        if(!hasArrival){
           result=await client.from('meet_room_reservations').select('room,is_reserved').eq('reservation_date',date);
-        }else arrivalColumnAvailable=!result.error;
-        if(result.error){err('读取预定失败：'+result.error.message);return}
+        }
+        if(request!==bookingRequest||date!==selectedDate)return;
+        if(result.error){bookingsReady=false;bookingsFailed=true;render();err('读取预定失败：'+result.error.message);return}
+        arrivalColumnAvailable=hasArrival;bookingsReady=true;bookingsFailed=false;
         bookings={};for(const row of result.data||[])bookings[row.room]={is_reserved:row.is_reserved===true,arrival_time:row.arrival_time||null};
         render();
         if(!arrivalColumnAvailable)err('预定同步正常；请在 Supabase SQL Editor 添加 arrival_time 字段后启用到场时间。 / Status tersinkron. Tambahkan kolom arrival_time di SQL Editor.');
       }
       function subscribe(){
-        const date=localDate();if(channel&&channelDate===date)return;
+        const date=selectedDate;if(channel&&channelDate===date)return;
         if(channel)client.removeChannel(channel);
         channelDate=date;
-        channel=client.channel('meet-room-reservations-'+date).on('postgres_changes',{event:'*',schema:'public',table:'meet_room_reservations',filter:`reservation_date=eq.${date}`},()=>loadBookings()).subscribe(state=>{
+        channel=client.channel('meet-room-reservations-'+date).on('postgres_changes',{event:'*',schema:'public',table:'meet_room_reservations',filter:`reservation_date=eq.${date}`},()=>{
+          if(date===selectedDate)loadBookings();
+        }).subscribe(state=>{
+          if(date!==selectedDate||bookingsFailed)return;
           if(state==='SUBSCRIBED'){if(arrivalColumnAvailable)cn('实时同步已连接 / Sinkronisasi langsung aktif');else err('预定已实时同步；到场时间字段尚未添加。 / Reservasi tersinkron; kolom waktu tiba belum tersedia.');}
           else if(state==='CHANNEL_ERROR'||state==='TIMED_OUT')err('实时同步暂时断开，正在重连 / Sinkronisasi terputus, menyambungkan kembali…');
         });
       }
       async function toggleRoom(room){
-        if(!sessionUser||busy.has(room))return;
-        busy.add(room);render();
-        const date=localDate(),next=bookings[room]?.is_reserved!==true;
+        const date=selectedDate,key=date+':'+room;
+        if(!sessionUser||!bookingsReady||busy.has(key))return;
+        busy.add(key);render();
+        const next=bookings[room]?.is_reserved!==true;
         const reservation={reservation_date:date,room,is_reserved:next,updated_at:new Date().toISOString(),updated_by:sessionUser.id};
         if(arrivalColumnAvailable)reservation.arrival_time=null;
         const {error}=await client.from('meet_room_reservations').upsert(reservation,{onConflict:'reservation_date,room'});
-        busy.delete(room);
+        busy.delete(key);
+        if(date!==selectedDate)return;
         if(error){render();const message=(error.code==='42501'||error.code==='401')?'此账号没有预定修改权限，请确认登录的是创建 Supabase 项目的管理员邮箱。 / Akun ini tidak memiliki izin. Pastikan Anda masuk dengan email administrator proyek.':'保存失败：'+error.message;err(message);toast(message);return}
         await loadBookings();
       }
       async function saveArrivalTime(room,value){
-        if(!sessionUser||busy.has(room)||!arrivalColumnAvailable)return;
-        busy.add(room);render();
-        const {error}=await client.from('meet_room_reservations').upsert({reservation_date:localDate(),room,is_reserved:true,arrival_time:value||null,updated_at:new Date().toISOString(),updated_by:sessionUser.id},{onConflict:'reservation_date,room'});
-        busy.delete(room);
+        const date=selectedDate,key=date+':'+room;
+        if(!sessionUser||!bookingsReady||busy.has(key)||!arrivalColumnAvailable||bookings[room]?.is_reserved!==true)return;
+        busy.add(key);render();
+        const {error}=await client.from('meet_room_reservations').upsert({reservation_date:date,room,is_reserved:true,arrival_time:value||null,updated_at:new Date().toISOString(),updated_by:sessionUser.id},{onConflict:'reservation_date,room'});
+        busy.delete(key);
+        if(date!==selectedDate)return;
         if(error){render();err('保存到场时间失败：'+error.message);return}
         await loadBookings();
       }
@@ -194,7 +209,27 @@
         if(data.session){cn('管理员账号已创建并登录。 / Akun administrator dibuat dan sudah masuk.');}
         else{cn('注册邮件已发送，请先完成邮箱验证，再回到此页登录。 / Email verifikasi telah dikirim. Verifikasi lalu kembali untuk masuk.');}
       }
+      function selectBookingDate(date){
+        selectedDate=date;
+        dateInput.value=date;
+        bookings={};bookingsReady=false;bookingsFailed=false;
+        render();
+        if(client){subscribe();loadBookings();}
+      }
+      function refreshBookings(){
+        const current=bookingToday();
+        if(current!==today){
+          today=current;dateInput.min=today;
+          if(selectedDate<today){selectBookingDate(today);return}
+        }
+        loadBookings();
+      }
       async function start(){
+        dateInput.min=today;dateInput.value=selectedDate;
+        dateInput.addEventListener('change',()=>{
+          if(!dateInput.validity.valid||dateInput.value<bookingToday()){dateInput.value=selectedDate;return}
+          if(dateInput.value!==selectedDate)selectBookingDate(dateInput.value);
+        });
         render();
         if(!window.supabase||!window.supabase.createClient){err('同步组件未加载；计时提醒仍可使用，请联网后刷新以查看预定。 / Komponen sinkronisasi gagal dimuat. Timer tetap berfungsi. Segarkan saat online.');return}
         client=window.supabase.createClient(SUPABASE_URL,SUPABASE_PUBLISHABLE_KEY,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}});
@@ -206,9 +241,9 @@
         $('managerSignout').addEventListener('click',async()=>{await client.auth.signOut();sessionUser=null;render();cn('已退出管理员登录。 / Anda telah keluar.');});
         roomsEl.addEventListener('click',e=>{const b=e.target.closest('[data-book-room]');if(b)toggleRoom(b.dataset.bookRoom)});
         roomsEl.addEventListener('change',e=>{const input=e.target.closest('[data-arrival-time]');if(input)saveArrivalTime(input.dataset.arrivalTime,input.value)});
-        document.addEventListener('visibilitychange',()=>{if(!document.hidden)loadBookings()});
-        window.addEventListener('focus',loadBookings);
-        setInterval(()=>{if(localDate()!==channelDate){subscribe();loadBookings()}},30000);
+        document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshBookings()});
+        window.addEventListener('focus',refreshBookings);
+        setInterval(()=>{if(bookingToday()!==today)refreshBookings()},30000);
       }
       start();
     })();
