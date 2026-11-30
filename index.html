@@ -18,7 +18,7 @@
     @media(max-width:720px){.booking-rooms{grid-template-columns:repeat(3,minmax(0,1fr))}.manager-auth{grid-template-columns:1fr 1fr}.manager-auth .btn{width:100%}.booking-heading{flex-direction:column;gap:5px}}.shell{padding:22px 16px 40px}.top{align-items:flex-start}.top-right{font-size:11px}.top-right .live-dot{font-size:13px}.intro{align-items:flex-start;flex-direction:column}.stats{grid-template-columns:repeat(2,1fr);gap:8px}.stat{padding:12px}.stat strong{font-size:21px}.composer{grid-template-columns:1fr}.composer .btn{width:100%}.cards{grid-template-columns:1fr}.timer{font-size:29px}.history-item{flex-direction:column;gap:4px}}
     .booking-date{display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px;margin:0 0 14px;font-size:13px;font-weight:650}.booking-date input{min-height:44px;width:auto;max-width:100%;font:inherit}
   </style>
-  <link rel="stylesheet" href="./bell.css?v=4">
+  <link rel="stylesheet" href="./bell.css?v=5">
   <link rel="manifest" href="./manifest.webmanifest">
 </head>
 <body>
@@ -27,7 +27,15 @@
       <div class="brand"><div class="mark">M</div><div><div class="eyebrow">MEET RESTAURANT</div><h1>包厢服务提醒<span class="id">Pengingat Layanan Ruang VIP</span></h1></div></div>
       <div class="top-right"><span class="live-dot"></span><span>楼上服务台 <span class="id-inline">/ Meja layanan lantai atas</span> · <span id="today"></span></span></div>
     </header>
-    <nav id="room-grid" aria-label="选择包厢 / Pilih ruang VIP"></nav>
+    <div class="room-workbar">
+      <div id="room-filters" role="group" aria-label="筛选包厢待办 / Filter tugas ruang VIP">
+        <button type="button" data-filter="all" aria-pressed="true">全部包厢 / Semua ruang</button>
+        <button type="button" data-filter="plates" aria-pressed="false">待换碟 / Ganti piring <strong id="room-count-plates">—</strong></button>
+        <button type="button" data-filter="photo" aria-pressed="false">待拍照 / Perlu foto <strong id="room-count-photo">—</strong></button>
+      </div>
+      <nav id="room-grid" aria-label="选择包厢 / Pilih ruang VIP"></nav>
+      <p id="room-filter-empty" hidden>这一类暂无待办。 / Belum ada tugas untuk filter ini.</p>
+    </div>
     <p id="room-connection" role="status">正在同步… / Menyinkronkan…</p>
 
     <form id="bell-login" class="room-tools" hidden>
@@ -36,12 +44,12 @@
       <button type="submit">员工登录 / Masuk staf</button>
     </form>
     <div class="room-tools" id="bell-tools" hidden>
-      <label>员工姓名或工号 <small lang="id">Nama atau nomor staf</small>
+      <label>当前员工 · 可切换 <small lang="id">Staf aktif · bisa diganti</small>
         <select id="room-employee"></select>
       </label>
       <button class="light" type="button" id="room-employee-add" aria-expanded="false" aria-controls="room-employee-form">新增员工 / Tambah staf</button>
       <button class="light" type="button" id="bell-logout">退出员工账号 / Keluar</button>
-      <button type="button" class="light" id="room-sound" aria-pressed="false">开启铃声 / Aktifkan bunyi</button>
+      <button type="button" class="light" id="room-sound" aria-pressed="false">铃声未开启 / Bunyi belum aktif</button>
       <button type="button" class="light" id="room-daily-records" hidden>每日记录 / Catatan harian</button>
       <form class="room-tools" id="room-employee-form" hidden>
         <label>输入新员工姓名或工号 <small lang="id">Masukkan nama atau nomor staf</small>
@@ -117,7 +125,7 @@
   </main>
   <div class="toast" id="toast" role="status"></div>
   <script src="./supabase.js"></script>
-  <script src="./bell.js?v=3"></script>
+  <script src="./bell.js?v=4"></script>
   <script>
     (()=>{
       const KEY='meet-room-service-v1', STARTS_KEY='meet-room-start-log-v1', LIMIT=30*60*1000, HISTORY_DAYS=3;

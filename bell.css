@@ -53,3 +53,24 @@
 .bell-booking-detail .booking-card { max-width: 24rem; }
 #legacy-room-records { margin: 1.15rem 0; }
 .booking-admin { margin-top: .85rem; }
+.room-workbar { position: sticky; top: 0; z-index: 5; padding: .45rem 0 .65rem; background: var(--cream); }
+#room-filters { display: flex; flex-wrap: wrap; gap: .4rem; margin-bottom: .6rem; }
+#room-filters button { min-height: 2.65rem; display: inline-flex; align-items: center; gap: .4rem; border: 1px solid #9eaea4; border-radius: .6rem; padding: .3rem .65rem; background: #fff; color: var(--ink); font-weight: 650; }
+#room-filters button[aria-pressed="true"] { background: #1e5144; border-color: #1e5144; color: #fff; }
+#room-filters strong { min-width: 1.4rem; padding: .12rem .3rem; border-radius: .38rem; text-align: center; }
+#room-filters [data-filter="plates"] strong { color: #fff; background: #b21e2b; }
+#room-filters [data-filter="photo"] strong { color: #462608; background: #fed29a; }
+#room-grid { margin-top: 0; }
+#room-filter-empty { margin: 0; padding: .5rem; }
+#room-detail, #room-photo-form, #room-manager-heading { scroll-margin-top: 12.5rem; }
+.room-age { font-weight: 750 !important; font-variant-numeric: tabular-nums; }
+.room-task .actions { align-items: stretch; margin-top: .5rem; }
+#room-detail button.room-primary-action { min-height: 3rem; font-size: 1.05rem; }
+.room-more { margin: .5rem 0; }
+.room-more summary { width: fit-content; min-height: 2.6rem; padding: .5rem .2rem; cursor: pointer; color: var(--ink); font-weight: 650; }
+#room-sound[aria-pressed="true"] { color: #21563f; border-color: #709a83; background: #e8f2eb; }
+@media (max-width: 44rem) {
+  .room-tile { min-height: 4.9rem; padding: .38rem .15rem; }
+  .room-tile strong { font-size: clamp(1.25rem, 5vw, 1.85rem); }
+  #room-detail, #room-photo-form, #room-manager-heading { scroll-margin-top: 16.75rem; }
+}

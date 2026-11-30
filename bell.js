@@ -20,6 +20,7 @@
     locked:'尝试次数过多，请稍后再试。 / Terlalu banyak percobaan. Coba lagi nanti.',
   };
   const grid = $('room-grid');
+  const roomFilters = $('room-filters');
   const employee = $('room-employee');
   const reviewDate = $('room-review-day');
   const photoPanel = $('room-photo-form');
@@ -29,7 +30,7 @@
   const cameraUpload = $('room-camera-upload'), cameraStatus = $('room-camera-status');
   const dailyRecords = $('room-daily-records');
   let cameraAttempt = 0, capturedPhoto = null, capturedUrl = '';
-  let selected = '', visits = [], nowOffset = 0, fetchNumber = 0, ready = false, loaded = false;
+  let selected = '', roomFilter = 'all', visits = [], nowOffset = 0, fetchNumber = 0, ready = false, loaded = false;
   let pendingPhoto = null, saving = false, detailKey = '', gridKey = '', reviewKey = '';
   let audio, lastAlarm = 0, wakeLock, wakePending = false, alarmRoom = 0;
   const api = document.documentElement.dataset.bellApi || 'https://judian-kitchen-soc.zanypoppy33.chatgpt.site/bell';
@@ -225,27 +226,63 @@
     return {current, photos, plates, state};
   }
 
-  function actionButton(zh, id, action, visitId) {
+  function matchesTasks(room, filter) {
+    if (filter === 'plates') return Boolean(room.plates);
+    if (filter === 'photo') return room.photos.length > 0;
+    return true;
+  }
+
+  function actionButton(zh, id, action, visitId, primary = false) {
     const button = fixedLabel('button', zh, id);
     button.type = 'button';
     button.dataset.action = action;
     if (visitId) button.dataset.visit = visitId;
+    button.className = primary ? 'room-primary-action' : 'light';
     return button;
   }
 
+  function taskAge({current, photos, plates}, now) {
+    const minutesSince = time => Math.max(0, Math.floor((now - time) / 60_000));
+    if (plates) {
+      const minutes = minutesSince(current.dueAt);
+      return `超时 ${minutes} 分钟 / Telat ${minutes} mnt`;
+    }
+    if (photos.length) {
+      const minutes = minutesSince(Math.min(...photos.map(visit => visit.departedAt)));
+      return `离场 ${minutes} 分钟 / Pergi ${minutes} mnt`;
+    }
+    return '';
+  }
+
   function renderRooms() {
-    const states = rooms.map(room => ({room, ...describeState(room)}));
-    const nextGrid = JSON.stringify([selected, loaded, bookings, states.map(({state,plates,photos}) => [state,Boolean(plates),photos.length])]);
+    const now = Date.now() + nowOffset;
+    const states = rooms.map(room => {
+      const tasks = describeState(room);
+      return {room, ...tasks, age:taskAge(tasks, now)};
+    });
+    const nextGrid = JSON.stringify([selected, roomFilter, loaded, bookings, states.map(({state,plates,photos,age}) => [state,Boolean(plates),photos.length,age])]);
     if (gridKey !== nextGrid) {
       gridKey = nextGrid;
-      for (const {room, state, plates, photos} of states) {
+      for (const filter of ['plates','photo']) {
+        $('room-count-' + filter).textContent = loaded ? states.filter(state => matchesTasks(state, filter)).length : '—';
+      }
+      $('room-filter-empty').hidden = !loaded || states.some(state => matchesTasks(state, roomFilter));
+      for (const filter of roomFilters.querySelectorAll('[data-filter]')) {
+        filter.setAttribute('aria-pressed', String(filter.dataset.filter === roomFilter));
+      }
+      for (const status of states) {
+        const {room, state, plates, photos, age} = status;
         const tile = grid.querySelector(`[data-room="${room}"]`);
+        tile.hidden = !matchesTasks(status, roomFilter);
         const reservation = bookings[room];
         const reservationTime = /^\d{2}:\d{2}/.exec(reservation?.arrival_time || '')?.[0] || '';
         const reserved = state === 'free' && reservation?.is_reserved;
         tile.dataset.tone = reserved ? 'reserved' : state === 'changed' ? 'service' : state;
         tile.children[3].textContent = reservation?.is_reserved
           ? (reserved ? reservationTime : '已预订 / Dipesan' + (reservationTime ? ' · ' + reservationTime : '')) : '';
+        tile.children[3].hidden = !tile.children[3].textContent;
+        tile.children[4].textContent = age;
+        tile.children[4].hidden = !age;
         tile.setAttribute('aria-pressed', String(selected === room));
         tile.children[1].textContent = reserved ? '已预订' : loaded ? labels[state][0] + (plates && photos.length ? ' · 待拍照' : '') : '—';
         tile.children[2].textContent = reserved ? 'Dipesan' : loaded ? labels[state][1] + (plates && photos.length ? ' · Perlu foto' : '') : '';
@@ -256,14 +293,26 @@
     detail.hidden = !selected;
     if (!selected) return;
     const state = states.find(item => item.room === selected);
-    const minute = Math.floor((Date.now() + nowOffset) / 60_000);
-    const nextDetail = JSON.stringify([selected, state, ready, saving, minute]);
+    const minute = Math.floor(now / 60_000);
+    const nextDetail = JSON.stringify([selected, roomFilter, state, ready, saving, minute]);
     if (detailKey === nextDetail) return;
     detailKey = nextDetail;
     $('room-heading').textContent = `包厢 ${selected} / Ruang VIP ${selected}`;
     const content = $('room-visits');
     const {current, photos, plates} = state;
-    const blocks = [];
+    const blocks = [], extras = [];
+    const photoFirst = photos.length > 0 && (!plates || roomFilter === 'photo');
+    const keepMoreOpen = content.querySelector('.room-more[open]')?.dataset.room === selected;
+
+    for (const [index, visit] of photos.entries()) {
+      const task = element('article');
+      task.className = 'room-task';
+      task.dataset.tone = 'photo';
+      task.append(fixedLabel('h3', ...labels.photo),
+        element('p', `离场时间 / Waktu tamu pergi ${visit.day} ${hour.format(visit.departedAt)}`),
+        actionButton('拍桌面照片','Foto meja','photo',visit.id, photoFirst && index === 0));
+      blocks.push(task);
+    }
     if (current) {
       const section = element('article');
       section.className = 'room-task';
@@ -273,34 +322,46 @@
       if (current.changedAt) {
         section.append(element('p', `换碟时间 / Waktu ganti piring ${hour.format(current.changedAt)}`));
       } else {
-        const mins = Math.ceil(Math.abs(current.dueAt - Date.now() - nowOffset) / 60_000);
+        const mins = Math.ceil(Math.abs(current.dueAt - now) / 60_000);
         section.append(element('p', plates
           ? `应换 ${hour.format(current.dueAt)} · 已超时约 ${mins} 分钟 / Terlambat ${mins} menit`
           : `约 ${mins} 分钟后换碟 · ${hour.format(current.dueAt)} / Ganti piring dalam ${mins} menit`));
       }
       const actions = element('div');
       actions.className = 'actions';
-      if (!current.changedAt) actions.append(actionButton('确认已换碟','Sudah ganti piring','change',current.id));
-      if (plates) actions.append(actionButton('延后提醒 5 分钟','Tunda bunyi 5 menit','snooze',current.id));
-      actions.append(actionButton('标记离场','Tamu sudah pergi','depart',current.id));
-      section.append(actions);
-      blocks.push(section);
+      const depart = actionButton('离场并拍照','Tamu pergi, ambil foto','depart',current.id,!plates && !photoFirst);
+      if (plates) {
+        actions.append(actionButton('确认已换碟','Sudah ganti piring','change',current.id,!photoFirst));
+        extras.push(depart, actionButton('延后提醒 5 分钟','Tunda bunyi 5 menit','snooze',current.id));
+      } else {
+        if (photoFirst) extras.push(depart);
+        else actions.append(depart);
+        if (!current.changedAt) extras.push(actionButton('提前确认已换碟','Piring sudah diganti lebih awal','change',current.id));
+      }
+      if (actions.childElementCount) section.append(actions);
+      if (photoFirst) blocks.push(section);
+      else blocks.unshift(section);
+    } else {
+      const start = actionButton('第一道菜上桌 · 开始计时','Hidangan pertama tersaji · Mulai','start',null,!photoFirst);
+      if (photoFirst) extras.push(start);
+      else {
+        const actions = element('div');
+        actions.className = 'actions room-task';
+        actions.append(start);
+        blocks.push(actions);
+      }
+      if (!photos.length) extras.push(actionButton('补登记离场并拍照','Catat tamu pergi tanpa timer, lalu foto','depart-without-timer'));
     }
-    for (const visit of photos) {
-      const task = element('article');
-      task.className = 'room-task';
-      task.dataset.tone = 'photo';
-      task.append(fixedLabel('h3', ...labels.photo),
-        element('p', `离场时间 / Waktu tamu pergi ${visit.day} ${hour.format(visit.departedAt)}`),
-        actionButton('拍桌面照片','Foto meja','photo',visit.id));
-      blocks.push(task);
-    }
-    if (!current) {
+    if (extras.length) {
+      const more = element('details');
+      more.className = 'room-more';
+      more.dataset.room = selected;
+      more.open = keepMoreOpen;
       const actions = element('div');
-      actions.className = 'actions room-task';
-      actions.append(actionButton('第一道菜上桌 · 开始计时','Hidangan pertama tersaji · Mulai','start'),
-        actionButton('离场（无计时记录）','Tamu pergi (tanpa timer)','depart-without-timer'));
-      blocks.push(actions);
+      actions.className = 'actions';
+      actions.append(...extras);
+      more.append(element('summary','更多操作 / Tindakan lain'), actions);
+      blocks.push(more);
     }
     content.replaceChildren(...blocks);
     for (const button of content.querySelectorAll('button')) button.disabled = !ready || saving;
@@ -355,7 +416,10 @@
     if (pendingPhoto) closePhoto();
     renderRooms();
     onSelect(selected);
-    if (selected && focus) $('room-heading').focus();
+    if (selected && focus) {
+      $('room-detail').scrollIntoView({block:'start'});
+      $('room-heading').focus({preventScroll:true});
+    }
   }
 
   for (const room of rooms) {
@@ -367,7 +431,9 @@
     id.lang = 'id';
     const reservation = element('small');
     reservation.className = 'bell-reservation';
-    tile.append(element('strong', room), element('span'), id, reservation);
+    const age = element('small');
+    age.className = 'room-age';
+    tile.append(element('strong', room), element('span'), id, reservation, age);
     grid.append(tile);
   }
   grid.addEventListener('click', event => {
@@ -376,6 +442,15 @@
     if (!room) return;
     history.replaceState(null, '', '#' + room);
     pickRoom(room, true);
+  });
+  roomFilters.addEventListener('click', event => {
+    const button = event.target.closest('[data-filter]');
+    if (!button || saving) return;
+    roomFilter = button.dataset.filter;
+    if (selected && !pendingPhoto && !matchesTasks(describeState(selected), roomFilter)) {
+      history.replaceState(null, '', location.pathname + location.search);
+      pickRoom('');
+    } else renderRooms();
   });
   window.addEventListener('hashchange', () => pickRoom(location.hash.slice(1)));
 
@@ -389,7 +464,7 @@
   }
 
   async function act(data, done) {
-    if (saving) return;
+    if (saving) return false;
     saving = true;
     renderRooms();
     try {
@@ -397,8 +472,10 @@
         method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(data),
       });
       feedback(done);
+      return true;
     } catch (error) {
       feedback(errors[error.message] || errors.unavailable, true);
+      return false;
     } finally {
       saving = false;
       await refresh();
@@ -406,19 +483,23 @@
     }
   }
 
-  $('room-visits').addEventListener('click', event => {
+  function showRoomCamera(visit, room) {
+    closePhoto();
+    pendingPhoto = visit;
+    photoPanel.hidden = false;
+    $('room-photo-title').textContent = `包厢 ${room} · 离场拍照 / Foto meja VIP ${room}`;
+    openCamera();
+    photoPanel.scrollIntoView({block:'start'});
+  }
+
+  $('room-visits').addEventListener('click', async event => {
     const button = event.target.closest('button[data-action]');
     if (!button || saving || !ready) return;
     const name = requireEmployee();
     if (!name) return;
     const {action, visit} = button.dataset;
     if (action === 'photo') {
-      closePhoto();
-      pendingPhoto = visit;
-      photoPanel.hidden = false;
-      $('room-photo-title').textContent = `包厢 ${selected} · 离场拍照 / Foto meja VIP ${selected}`;
-      openCamera();
-      photoPanel.scrollIntoView({block:'nearest'});
+      showRoomCamera(visit, selected);
       return;
     }
     const messages = {
@@ -429,7 +510,11 @@
       snooze:'提醒延后 5 分钟，原应换时间保留。 / Bunyi ditunda 5 menit.',
     };
     const id = visit || crypto.randomUUID();
-    act({action, id, room:selected, employee:name}, messages[action]);
+    const room = selected;
+    const saved = await act({action, id, room, employee:name}, messages[action]);
+    if (saved && selected === room && (action === 'depart' || action === 'depart-without-timer')) {
+      showRoomCamera(id, room);
+    }
   });
 
   function cameraMessage(text, error = false) {
@@ -547,7 +632,7 @@
   photoForm.addEventListener('submit', async event => {
     event.preventDefault();
     if (!pendingPhoto || !capturedPhoto || saving) return;
-    const name = requireEmployee(), body = capturedPhoto, id = pendingPhoto;
+    const name = requireEmployee(), body = capturedPhoto, id = pendingPhoto, room = selected;
     if (!name) return;
     saving = true;
     cameraUpload.disabled = cameraRetry.disabled = true;
@@ -558,9 +643,12 @@
         method:'PUT', headers:{'Content-Type':'image/jpeg','X-Room-Employee':encodeURIComponent(name)}, body,
       });
       closePhoto();
-      feedback('离场照片已同步。 / Foto meja tersinkron.');
+      feedback(`包厢 ${room} 照片已同步，可以清台。 / Foto VIP ${room} tersinkron. Meja boleh dibersihkan.`);
     } catch (error) {
       feedback(errors[error.message] || errors.unavailable, true);
+      if (capturedPhoto) {
+        cameraMessage('照片保留在本页，可以重试上传。 / Foto masih tersimpan di halaman ini. Coba unggah lagi.', true);
+      }
     } finally {
       cameraUpload.disabled = cameraRetry.disabled = false;
       saving = false;
@@ -669,17 +757,26 @@
   });
 
   const sound = $('room-sound');
+  function renderSoundState() {
+    const enabled = sound.getAttribute('aria-pressed') === 'true';
+    sound.textContent = !enabled ? '铃声未开启 / Bunyi belum aktif'
+      : audio?.state === 'running' ? '铃声已开启 / Bunyi aktif'
+      : '铃声已暂停 · 点此恢复 / Bunyi dijeda · ketuk untuk lanjut';
+  }
   sound.addEventListener('click', async () => {
-    if (sound.getAttribute('aria-pressed') === 'true') {
+    if (sound.getAttribute('aria-pressed') === 'true' && audio?.state === 'running') {
       sound.setAttribute('aria-pressed','false');
-      sound.textContent = '开启铃声 / Aktifkan bunyi';
+      renderSoundState();
       return;
     }
     try {
-      audio ||= new (window.AudioContext || window.webkitAudioContext)();
+      if (!audio) {
+        audio = new (window.AudioContext || window.webkitAudioContext)();
+        audio.addEventListener('statechange', renderSoundState);
+      }
       await audio.resume();
       sound.setAttribute('aria-pressed','true');
-      sound.textContent = '关闭铃声 / Matikan bunyi';
+      renderSoundState();
       playChime();
       lastAlarm = Date.now();
     } catch { feedback('无法播放铃声。 / Bunyi tidak dapat diputar.', true); }
