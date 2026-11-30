@@ -12,7 +12,7 @@
   const errors = {
     conflict:'其他设备已更新，请查看最新状态。 / Data sudah diubah. Lihat status terbaru.',
     name_required:'请先选择姓名，第一次使用请选择新增员工。 / Pilih nama atau tambahkan staf baru.',
-    image:'照片无法上传，请换一张图片。 / Foto tidak dapat diunggah. Pilih foto lain.',
+    image:'照片无法保存，请重拍。 / Foto tidak dapat disimpan. Ambil ulang.',
     forbidden:'这个入口需要管理权限。 / Akses manajer diperlukan.',
     unavailable:'同步暂不可用，请重试。 / Sinkronisasi terganggu. Coba lagi.',
     session:'请登录员工账号，查看同步状态并操作。 / Masuk untuk melihat status dan melakukan tugas.',
@@ -24,7 +24,11 @@
   const reviewDate = $('room-review-day');
   const photoPanel = $('room-photo-form');
   const photoForm = photoPanel.querySelector('form');
-  const photoInput = photoForm.querySelector('input[type=file]');
+  const cameraVideo = $('room-camera-video'), cameraStill = $('room-camera-still');
+  const cameraCapture = $('room-camera-capture'), cameraRetry = $('room-camera-retry');
+  const cameraUpload = $('room-camera-upload'), cameraStatus = $('room-camera-status');
+  const dailyRecords = $('room-daily-records');
+  let cameraAttempt = 0, capturedPhoto = null, capturedUrl = '';
   let selected = '', visits = [], nowOffset = 0, fetchNumber = 0, ready = false, loaded = false;
   let pendingPhoto = null, saving = false, detailKey = '', gridKey = '', reviewKey = '';
   let audio, lastAlarm = 0, wakeLock, wakePending = false, alarmRoom = 0;
@@ -318,7 +322,7 @@
       ready = true;
       connection.textContent = `已同步 ${hour.format(data.now)} / Tersinkron`;
       connection.removeAttribute('data-error');
-      $('room-manager').hidden = !data.manager;
+      $('room-manager').hidden = dailyRecords.hidden = !data.manager;
       if (data.manager) {
         reviewDate.max = data.today;
         if (!reviewDate.value) reviewDate.value = data.today;
@@ -336,7 +340,7 @@
         login.hidden = false;
         loaded = false;
         visits = [];
-        $('room-manager').hidden = true;
+        $('room-manager').hidden = dailyRecords.hidden = true;
         closePhoto();
         clearAudit();
       }
@@ -409,10 +413,12 @@
     if (!name) return;
     const {action, visit} = button.dataset;
     if (action === 'photo') {
+      closePhoto();
       pendingPhoto = visit;
       photoPanel.hidden = false;
       $('room-photo-title').textContent = `包厢 ${selected} · 离场拍照 / Foto meja VIP ${selected}`;
-      photoInput.click();
+      openCamera();
+      photoPanel.scrollIntoView({block:'nearest'});
       return;
     }
     const messages = {
@@ -426,43 +432,128 @@
     act({action, id, room:selected, employee:name}, messages[action]);
   });
 
-  function closePhoto() {
-    pendingPhoto = null;
-    photoPanel.hidden = true;
-    photoForm.reset();
+  function cameraMessage(text, error = false) {
+    cameraStatus.textContent = text;
+    cameraStatus.toggleAttribute('data-error', error);
   }
 
-  async function compress(file) {
-    const url = URL.createObjectURL(file);
-    try {
-      const image = new Image();
-      image.src = url;
-      await image.decode();
-      const canvas = document.createElement('canvas');
-      const scale = Math.min(1, 1600 / Math.max(image.naturalWidth,image.naturalHeight));
-      canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
-      canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
-      canvas.getContext('2d').drawImage(image,0,0,canvas.width,canvas.height);
-      const data = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', .8));
-      if (!data || data.size > 2 * 1024 * 1024) throw new Error('image');
-      return data;
-    } catch { throw new Error('image'); }
-    finally { URL.revokeObjectURL(url); }
+  function stopCamera() {
+    cameraAttempt++;
+    for (const track of cameraVideo.srcObject?.getTracks() || []) track.stop();
+    cameraVideo.srcObject = null;
+    cameraVideo.hidden = true;
+    cameraCapture.hidden = cameraCapture.disabled = true;
   }
+
+  function discardStill() {
+    if (capturedUrl) URL.revokeObjectURL(capturedUrl);
+    capturedUrl = '';
+    capturedPhoto = null;
+    cameraStill.removeAttribute('src');
+    cameraStill.hidden = cameraUpload.hidden = true;
+  }
+
+  function closePhoto() {
+    pendingPhoto = null;
+    photoPanel.hidden = cameraRetry.hidden = true;
+    stopCamera();
+    discardStill();
+    cameraMessage('');
+  }
+
+  function cameraStopped(message, error = false) {
+    stopCamera();
+    cameraRetry.hidden = false;
+    cameraRetry.textContent = '重新打开相机 / Buka kamera lagi';
+    cameraMessage(message, error);
+  }
+
+  async function openCamera() {
+    if (!pendingPhoto || saving) return;
+    stopCamera();
+    discardStill();
+    const attempt = cameraAttempt;
+    cameraRetry.hidden = true;
+    cameraMessage('正在打开相机… / Membuka kamera…');
+    try {
+      if (!navigator.mediaDevices?.getUserMedia) throw new DOMException('', 'NotSupportedError');
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio:false,
+        video:{facingMode:{ideal:'environment'}, width:{ideal:1600}, height:{ideal:1200}},
+      });
+      if (attempt !== cameraAttempt || !pendingPhoto || document.hidden) {
+        stream.getTracks().forEach(track => track.stop());
+        if (attempt === cameraAttempt && pendingPhoto) cameraStopped('相机已暂停，请重新打开。 / Kamera dijeda. Buka lagi.');
+        return;
+      }
+      cameraVideo.srcObject = stream;
+      cameraVideo.hidden = false;
+      const track = stream.getVideoTracks()[0];
+      track?.addEventListener('ended', () => {
+        if (cameraVideo.srcObject === stream) cameraStopped('相机已关闭，请重新打开。 / Kamera berhenti. Buka lagi.');
+      }, {once:true});
+      await cameraVideo.play();
+      if (attempt !== cameraAttempt) return;
+      cameraCapture.hidden = false;
+      cameraCapture.disabled = cameraVideo.readyState < 2;
+      cameraMessage('');
+    } catch (error) {
+      if (attempt !== cameraAttempt) return;
+      const unavailable = error.name === 'NotFoundError' || error.name === 'NotSupportedError';
+      const message = error.name === 'NotAllowedError'
+        ? '请在浏览器里允许包厢铃访问相机，再重新打开。 / Izinkan akses kamera di browser, lalu buka lagi.'
+        : unavailable
+          ? '请用带相机的设备在浏览器中打开包厢铃。 / Gunakan perangkat dengan kamera.'
+          : '相机暂时打不开，请重试。 / Kamera tidak dapat dibuka. Coba lagi.';
+      cameraStopped(message, true);
+    }
+  }
+
+  cameraVideo.addEventListener('loadeddata', () => {
+    if (cameraVideo.srcObject) cameraCapture.disabled = false;
+  });
+  cameraRetry.addEventListener('click', openCamera);
+  cameraCapture.addEventListener('click', async () => {
+    const track = cameraVideo.srcObject?.getVideoTracks()[0];
+    if (!pendingPhoto || !track || track.readyState !== 'live' || cameraCapture.disabled || saving) return;
+    if (track.muted || cameraVideo.readyState < 2 || !cameraVideo.videoWidth) {
+      cameraStopped('相机画面暂不可用，请重新打开。 / Video belum tersedia. Buka kamera lagi.', true);
+      return;
+    }
+    const attempt = cameraAttempt;
+    cameraCapture.disabled = true;
+    try {
+      const canvas = document.createElement('canvas');
+      const scale = Math.min(1, 1600 / Math.max(cameraVideo.videoWidth, cameraVideo.videoHeight));
+      canvas.width = Math.max(1, Math.round(cameraVideo.videoWidth * scale));
+      canvas.height = Math.max(1, Math.round(cameraVideo.videoHeight * scale));
+      canvas.getContext('2d').drawImage(cameraVideo, 0, 0, canvas.width, canvas.height);
+      const data = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', .8));
+      if (attempt !== cameraAttempt) return;
+      if (!data || data.type !== 'image/jpeg' || data.size > 2 * 1024 * 1024) throw new Error('image');
+      stopCamera();
+      capturedUrl = URL.createObjectURL(data);
+      capturedPhoto = data;
+      cameraStill.src = capturedUrl;
+      cameraStill.hidden = cameraUpload.hidden = cameraRetry.hidden = false;
+      cameraRetry.textContent = '重拍 / Ambil ulang';
+      cameraMessage('请核对照片后上传。 / Periksa foto sebelum diunggah.');
+    } catch {
+      if (attempt === cameraAttempt) cameraStopped(errors.image, true);
+    }
+  });
 
   $('room-photo-cancel').addEventListener('click', () => { if (!saving) closePhoto(); });
   photoForm.addEventListener('submit', async event => {
     event.preventDefault();
-    if (!pendingPhoto || saving) return;
-    const name = requireEmployee(), file = photoInput.files[0], id = pendingPhoto;
-    if (!name || !file) return;
+    if (!pendingPhoto || !capturedPhoto || saving) return;
+    const name = requireEmployee(), body = capturedPhoto, id = pendingPhoto;
+    if (!name) return;
     saving = true;
-    const button = event.submitter;
-    button.disabled = true;
+    cameraUpload.disabled = cameraRetry.disabled = true;
     renderRooms();
     feedback('正在上传照片… / Mengunggah foto…');
     try {
-      const body = await compress(file);
       await request('/' + id + '/photo', {
         method:'PUT', headers:{'Content-Type':'image/jpeg','X-Room-Employee':encodeURIComponent(name)}, body,
       });
@@ -471,7 +562,7 @@
     } catch (error) {
       feedback(errors[error.message] || errors.unavailable, true);
     } finally {
-      button.disabled = false;
+      cameraUpload.disabled = cameraRetry.disabled = false;
       saving = false;
       await refresh();
       renderRooms();
@@ -565,6 +656,11 @@
     }
   }
   reviewDate.addEventListener('change', loadReview);
+  dailyRecords.addEventListener('click', () => {
+    const heading = $('room-manager-heading');
+    heading.scrollIntoView({block:'start'});
+    heading.focus({preventScroll:true});
+  });
   $('room-audit').addEventListener('change', event => {
     const select = event.target.closest('select[data-review]');
     if (!select || !select.value) return;
@@ -633,5 +729,9 @@
   refresh();
   window.setInterval(tick, 1000);
   window.setInterval(() => { if (!document.hidden) refresh(); }, 5000);
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) refresh();
+    else if (cameraVideo.srcObject) cameraStopped('相机已暂停，请重新打开。 / Kamera dijeda. Buka lagi.');
+  });
+  window.addEventListener('pagehide', closePhoto);
 })();

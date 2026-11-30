@@ -16,6 +16,9 @@
 #room-message:empty { display: none; }
 #room-detail, #room-manager, #room-photo-form { margin-top: 1rem; padding: 1rem; background: #fff; border: 1px solid #d3dfd3; border-radius: .8rem; }
 #room-photo-form { background: #fff8ef; }
+#room-photo-form video, #room-camera-still { display: block; width: 100%; max-width: 40rem; max-height: 45vh; object-fit: contain; background: #1d2723; border-radius: .65rem; }
+#room-camera-status:empty { display: none; }
+#room-camera-status[data-error] { color: #981d26; font-weight: 700; }
 .room-task, .room-audit-item { border-top: 1px solid #dfe7dc; padding: .8rem 0; margin-top: .6rem; }
 .room-task p, .room-audit-item p { margin: .38rem 0; }
 .room-task[data-tone="plates"] h3 { color: #a41824; }
