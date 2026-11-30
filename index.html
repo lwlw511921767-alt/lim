@@ -18,6 +18,8 @@
     @media(max-width:720px){.booking-rooms{grid-template-columns:repeat(3,minmax(0,1fr))}.manager-auth{grid-template-columns:1fr 1fr}.manager-auth .btn{width:100%}.booking-heading{flex-direction:column;gap:5px}}.shell{padding:22px 16px 40px}.top{align-items:flex-start}.top-right{font-size:11px}.top-right .live-dot{font-size:13px}.intro{align-items:flex-start;flex-direction:column}.stats{grid-template-columns:repeat(2,1fr);gap:8px}.stat{padding:12px}.stat strong{font-size:21px}.composer{grid-template-columns:1fr}.composer .btn{width:100%}.cards{grid-template-columns:1fr}.timer{font-size:29px}.history-item{flex-direction:column;gap:4px}}
     .booking-date{display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px;margin:0 0 14px;font-size:13px;font-weight:650}.booking-date input{min-height:44px;width:auto;max-width:100%;font:inherit}
   </style>
+  <link rel="stylesheet" href="./bell.css?v=1">
+  <link rel="manifest" href="./manifest.webmanifest">
 </head>
 <body>
   <main class="shell">
@@ -25,6 +27,41 @@
       <div class="brand"><div class="mark">M</div><div><div class="eyebrow">MEET RESTAURANT</div><h1>包厢服务提醒<span class="id">Pengingat Layanan Ruang VIP</span></h1></div></div>
       <div class="top-right"><span class="live-dot"></span><span>楼上服务台 <span class="id-inline">/ Meja layanan lantai atas</span> · <span id="today"></span></span></div>
     </header>
+    <nav id="room-grid" aria-label="选择包厢 / Pilih ruang VIP"></nav>
+    <p id="room-connection" role="status">正在同步… / Menyinkronkan…</p>
+
+    <form id="bell-login" class="room-tools" hidden>
+      <label>员工账号 / Akun staf<input name="username" value="meet" autocomplete="username" required></label>
+      <label>密码 / Kata sandi<input name="password" type="password" autocomplete="current-password" required></label>
+      <button type="submit">员工登录 / Masuk staf</button>
+    </form>
+    <div class="room-tools" id="bell-tools" hidden>
+      <label>员工姓名或工号 <small lang="id">Nama atau nomor staf</small>
+        <input id="room-employee" type="text" maxlength="40" autocomplete="off">
+      </label>
+      <button class="light" type="button" id="bell-logout">退出员工账号 / Keluar</button>
+      <button type="button" class="light" id="room-sound" aria-pressed="false">开启铃声 / Aktifkan bunyi</button>
+    </div>
+    <p id="room-message" role="status" tabindex="-1"></p>
+    <section id="room-detail" aria-labelledby="room-heading" hidden>
+      <h2 id="room-heading" tabindex="-1"></h2>
+      <div id="room-visits"></div>
+      <div id="room-photo-form" hidden>
+        <form>
+          <p id="room-photo-title"></p>
+          <label>桌面照片 / Foto meja
+            <input type="file" accept="image/*" required>
+          </label>
+          <p>清台前拍摄，照片只需包含桌面和剩菜。<small lang="id">Ambil foto meja dan sisa makanan sebelum meja dibersihkan.</small></p>
+          <div class="actions">
+            <button type="submit">上传照片 / Unggah foto</button>
+            <button type="button" id="room-photo-cancel" class="light">取消 / Batal</button>
+          </div>
+        </form>
+      </div>
+    </section>
+
+    <details id="legacy-room-records" hidden><summary>本机旧记录 / Catatan lama perangkat ini</summary>
     <section class="intro"><div><h2>第一道菜上桌后开始计时<span class="id">Mulai menghitung setelah hidangan pertama tersaji</span></h2><p>30 分钟后提醒服务员进包厢更换餐碟 <span class="id-inline">/ Setelah 30 menit, ingatkan staf masuk untuk mengganti piring</span></p><button class="btn btn-light btn-small test-voice" id="testVoice" type="button">测试提示音和语音 / Uji nada & suara</button></div><div class="clock" id="now"></div></section>
     <section class="stats" aria-label="服务概览">
       <div class="stat"><span>计时中的包厢<small class="id">Ruang VIP berjalan</small></span><strong id="activeCount">0</strong></div>
@@ -32,10 +69,21 @@
       <div class="stat"><span>今日开始计时包厢<small class="id">Ruang VIP mulai timer hari ini</small></span><strong id="todayRoomCount">0</strong><small class="stat-detail" id="todayStartSessions">共 0 次启动 / Total 0 timer</small></div>
       <div class="stat"><span>今日已完成换碟<small class="id">Penggantian piring selesai hari ini</small></span><strong id="doneCount">0</strong></div>
     </section>
+
+    <form class="composer" id="startForm" hidden>
+      <div class="field"><label for="room">包厢 / Ruang VIP</label><select id="room" required><option value="" disabled selected>选择包厢 / Pilih ruang VIP</option><option value="111">111</option><option value="333">333</option><option value="666">666</option><option value="777">777</option><option value="888">888</option><option value="999">999</option></select></div>
+      <div class="field"><label for="guest">预订人或备注（选填）<span class="id-inline">/ Nama reservasi atau catatan (opsional)</span></label><input id="guest" maxlength="40" placeholder="例如：6 位 / Misalnya: 6 orang"></div>
+      <button class="btn btn-primary" type="submit">第一道菜已上 · 开始计时<span class="id">Hidangan pertama tersaji · Mulai timer</span></button>
+    </form>
+    <div class="section-head"><h3>正在服务的包厢 <span class="id-inline">/ Ruang VIP yang sedang dilayani</span></h3><span id="activeLabel">0 个计时</span></div>
+    <section class="cards" id="cards" aria-live="polite"></section>
+    <section class="history"><details><summary>今日完成记录 <span class="id-inline">/ Catatan selesai hari ini</span> <span id="historyCount"></span></summary><div class="history-list" id="historyList"></div></details></section>
+    <div class="footer-note"><span>ⓘ</span><div><b>提醒设置 / Pengaturan pengingat：</b>到时会播报包厢号、播放四连提示音并重复提醒，直到确认换碟。请先测试提示音和语音，并保持页面打开、iPad 音量开启；计时期间页面会尝试保持屏幕点亮。<span class="id">Saat waktunya tiba, nomor ruang VIP akan disebutkan, nada peringatan berbunyi empat kali, lalu diulangi sampai penggantian piring dikonfirmasi. Uji nada dan suara terlebih dahulu, biarkan halaman terbuka, dan aktifkan volume iPad. Layar akan berusaha tetap menyala selama timer berjalan.</span></div></div>
+    </details>
     <section class="booking-panel" aria-labelledby="bookingTitle">
       <div class="booking-heading"><div><h3 id="bookingTitle">包厢预定<small class="id">Reservasi ruang VIP</small></h3><p>按所选日期显示包厢预定（帝力时间） / Reservasi berdasarkan tanggal yang dipilih (waktu Dili)</p></div><strong id="bookingCount">读取中… / Memuat…</strong></div>
       <label class="booking-date" for="bookingDate">预定日期 / Tanggal reservasi <input type="date" id="bookingDate" required></label>
-      <div id="bookingRooms" class="booking-rooms" aria-live="polite"></div>
+      <div id="bookingRooms" class="booking-rooms bell-booking-detail" aria-live="polite"></div>
       <div id="bookingStatus" class="booking-status" role="status">正在连接共享预定表…</div>
       <details class="booking-admin"><summary>管理员登录 / Masuk administrator</summary>
         <p class="booking-help">使用创建 Supabase 项目时的管理员邮箱注册或登录。登录状态保存在当前浏览器；请使用同一个浏览器，不要使用无痕模式或清除网站数据。其他员工无需登录即可查看实时预定状态。<small class="id">Gunakan email administrator untuk masuk. Status login tersimpan di browser ini; gunakan browser yang sama, jangan gunakan mode privat atau hapus data situs. Staf lain tidak perlu masuk untuk melihat status.</small></p>
@@ -48,18 +96,16 @@
         <div class="manager-session" id="managerSession" hidden><span id="managerEmailLabel"></span><button class="btn btn-light" id="managerSignout" type="button">退出 / Keluar</button></div>
       </details>
     </section>
-    <form class="composer" id="startForm">
-      <div class="field"><label for="room">包厢 / Ruang VIP</label><select id="room" required><option value="" disabled selected>选择包厢 / Pilih ruang VIP</option><option value="111">111</option><option value="333">333</option><option value="666">666</option><option value="777">777</option><option value="888">888</option><option value="999">999</option></select></div>
-      <div class="field"><label for="guest">预订人或备注（选填）<span class="id-inline">/ Nama reservasi atau catatan (opsional)</span></label><input id="guest" maxlength="40" placeholder="例如：6 位 / Misalnya: 6 orang"></div>
-      <button class="btn btn-primary" type="submit">第一道菜已上 · 开始计时<span class="id">Hidangan pertama tersaji · Mulai timer</span></button>
-    </form>
-    <div class="section-head"><h3>正在服务的包厢 <span class="id-inline">/ Ruang VIP yang sedang dilayani</span></h3><span id="activeLabel">0 个计时</span></div>
-    <section class="cards" id="cards" aria-live="polite"></section>
-    <section class="history"><details><summary>今日完成记录 <span class="id-inline">/ Catatan selesai hari ini</span> <span id="historyCount"></span></summary><div class="history-list" id="historyList"></div></details></section>
-    <div class="footer-note"><span>ⓘ</span><div><b>提醒设置 / Pengaturan pengingat：</b>到时会播报包厢号、播放四连提示音并重复提醒，直到确认换碟。请先测试提示音和语音，并保持页面打开、iPad 音量开启；计时期间页面会尝试保持屏幕点亮。<span class="id">Saat waktunya tiba, nomor ruang VIP akan disebutkan, nada peringatan berbunyi empat kali, lalu diulangi sampai penggantian piring dikonfirmasi. Uji nada dan suara terlebih dahulu, biarkan halaman terbuka, dan aktifkan volume iPad. Layar akan berusaha tetap menyala selama timer berjalan.</span></div></div>
+    <section id="room-manager" hidden aria-labelledby="room-manager-heading">
+      <h2 id="room-manager-heading">管理复查 <small lang="id">Pemeriksaan Manajer</small></h2>
+      <label>日期（帝力） / Tanggal (Dili) <input id="room-review-day" type="date" required></label>
+      <p id="room-metrics" role="status"></p>
+      <div id="room-audit"></div>
+    </section>
   </main>
   <div class="toast" id="toast" role="status"></div>
   <script src="./supabase.js"></script>
+  <script src="./bell.js?v=1"></script>
   <script>
     (()=>{
       const KEY='meet-room-service-v1', STARTS_KEY='meet-room-start-log-v1', LIMIT=30*60*1000, HISTORY_DAYS=3;
@@ -91,7 +137,7 @@
       function testVoice(){if(!('speechSynthesis'in window)){toast('此浏览器不支持语音播报 / Browser ini tidak mendukung pengumuman suara');return}prepareAudio();speakReminder('111',true);chirp(6);toast('先播印尼语，约 6 秒后播放提示音 / Suara Indonesia dulu, nada berbunyi dalam 6 detik')}
       async function syncWakeLock(){const active=records.some(r=>r.status==='active'||r.status==='due');if(active&&!document.hidden&&!wakeLock&&!wakeLockPending&&navigator.wakeLock){wakeLockPending=true;try{wakeLock=await navigator.wakeLock.request('screen');wakeLock.addEventListener('release',()=>{wakeLock=null})}catch{}finally{wakeLockPending=false}}else if(!active&&wakeLock){try{await wakeLock.release()}catch{}wakeLock=null}}
       function toast(msg){const el=$('toast');el.textContent=msg;el.classList.add('show');clearTimeout(toastTimer);toastTimer=setTimeout(()=>el.classList.remove('show'),3000)}
-      function cleanup(){const cutoff=Date.now()-HISTORY_DAYS*86400000;const old=records.length;records=records.filter(r=>r.status==='active'||r.finishedAt>cutoff);if(records.length!==old)save();const startCutoff=Date.now()-30*86400000,oldStarts=starts.length;starts=starts.filter(s=>s.startedAt>startCutoff);if(starts.length!==oldStarts)saveStarts()}
+      function cleanup(){$('legacy-room-records').hidden=!records.length;const cutoff=Date.now()-HISTORY_DAYS*86400000;const old=records.length;records=records.filter(r=>r.status==='active'||r.status==='due'||r.finishedAt>cutoff);if(records.length!==old)save();const startCutoff=Date.now()-30*86400000,oldStarts=starts.length;starts=starts.filter(s=>s.startedAt>startCutoff);if(starts.length!==oldStarts)saveStarts()}
       function markDue(){let changed=false;const now=Date.now(),newlyDue=[];for(const r of records){const reminderAt=r.remindAt||r.startedAt+LIMIT;if(r.status==='active'&&now>=reminderAt){r.status='due';r.dueAt=reminderAt;changed=true;newlyDue.push(r);notify(`包厢 ${r.room} 需要更换餐碟 / Ruang VIP ${r.room}: ganti piring`,`第一道菜已上 30 分钟 / Hidangan pertama tersaji 30 menit lalu`)}}if(changed){save();chirp();for(const r of newlyDue)speakReminder(r.room)}const due=records.filter(r=>r.status==='due');if(due.length&&!alarmTimer){alarmTimer=setInterval(()=>{const waiting=records.filter(r=>r.status==='due');if(waiting.length){chirp();if('speechSynthesis'in window&&!speechSynthesis.speaking&&!speechSynthesis.pending){const r=waiting[voiceCursor%waiting.length];voiceCursor++;speakReminder(r.room)}}else{clearInterval(alarmTimer);alarmTimer=null}},20000)}else if(!due.length&&alarmTimer){clearInterval(alarmTimer);alarmTimer=null}}
       function finish(id){const r=records.find(x=>x.id===id);if(!r)return;stopCurrentAlert();r.status='done';r.finishedAt=Date.now();save();render();markDue();toast(`包厢 ${r.room}：已完成换碟 / Ruang VIP ${r.room}: penggantian piring selesai`)}
       function snooze(id){const r=records.find(x=>x.id===id);if(!r)return;r.status='active';r.remindAt=Date.now()+5*60*1000;r.snoozed=true;save();render();markDue();toast(`包厢 ${r.room}：延后 5 分钟 / Ruang VIP ${r.room}: diingatkan lagi 5 menit`)}
@@ -124,18 +170,21 @@
       let today=bookingToday(),selectedDate=today;
       let client=null,sessionUser=null,bookings={},channel=null,channelDate='',busy=new Set(),arrivalColumnAvailable=true;
       let bookingRequest=0,bookingsReady=false,bookingsFailed=false;
+      let selectedRoom = window.meetBell.selectedRoom();
+      window.meetBell.onRoomSelected(room => { selectedRoom=room; render(); });
       const cn=message=>{status.textContent=message;status.classList.remove('error')};
     const err=message=>{status.textContent=message;status.classList.add('error')};
       function escapeText(x){const e=document.createElement('span');e.textContent=String(x);return e.innerHTML}
       function render(){
         const booked=ROOM_IDS.filter(room=>bookings[room]?.is_reserved===true);
         countEl.textContent=bookingsReady?`已预定 ${booked.length} 间 / Dipesan ${booked.length}`:bookingsFailed?'读取失败 / Gagal memuat':'读取中… / Memuat…';
-        roomsEl.innerHTML=ROOM_IDS.map(room=>{
-          const row=bookings[room]||{},reserved=bookingsReady&&row.is_reserved===true,saving=busy.has(selectedDate+':'+room),time=String(row.arrival_time||'').slice(0,5);
+        window.meetBell.bookingState(selectedDate === today && bookingsReady ? bookings : {});
+        roomsEl.innerHTML=selectedRoom ? [selectedRoom].map(room=>{
+          const row=bookings[room]||{},reserved=bookingsReady&&row.is_reserved===true,saving=busy.has(selectedDate+':'+room),time=/^\d{2}:\d{2}/.exec(row.arrival_time || '')?.[0] || '';
           const arrival=reserved?(sessionUser?(arrivalColumnAvailable?`<label class="booking-arrival">到场时间 / Jam tiba<input type="time" data-arrival-time="${room}" value="${time}" aria-label="包厢 ${room} 预定到场时间" ${saving?'disabled':''}></label>`:`<div class="booking-arrival"><span>到场时间 / Jam tiba</span><span class="arrival-missing">请先添加到场时间字段</span></div>`):`<div class="booking-arrival"><span>到场时间 / Jam tiba</span><strong>${arrivalColumnAvailable?(time||'待填写 / Belum diisi'):'待配置'}</strong></div>`):'';
           const state=saving?'保存中…':!bookingsReady?'—':reserved?'已预定 / Dipesan':'未预定 / Tersedia';
           return `<div class="booking-card ${reserved?'reserved':''}"><button type="button" class="booking-room ${reserved?'reserved':''}" data-book-room="${room}" aria-pressed="${reserved}" ${!sessionUser||saving||!bookingsReady?'disabled':''}><span class="room-number">${room}</span><span class="room-state">${state}</span></button>${arrival}</div>`;
-        }).join('');
+        }).join('') : '<p>点顶部房号查看预订 / Ketuk nomor ruang untuk melihat reservasi.</p>';
         const form=$('managerAuthForm'),managerSession=$('managerSession');
         form.hidden=!!sessionUser;managerSession.hidden=!sessionUser;
         $('managerEmailLabel').textContent=sessionUser?`已登录：${escapeText(sessionUser.email||'管理员')}`:'';
@@ -233,12 +282,15 @@
         render();
         if(!window.supabase||!window.supabase.createClient){err('同步组件未加载；计时提醒仍可使用，请联网后刷新以查看预定。 / Komponen sinkronisasi gagal dimuat. Timer tetap berfungsi. Segarkan saat online.');return}
         client=window.supabase.createClient(SUPABASE_URL,SUPABASE_PUBLISHABLE_KEY,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}});
-        const {data}=await client.auth.getSession();sessionUser=data.session?.user||null;render();
+        const {data}=await client.auth.getSession();
+        sessionUser=data.session?.user||null;
+        window.meetBell.managerToken(data.session?.access_token);
+        render();
         await loadBookings();subscribe();
-        client.auth.onAuthStateChange((_event,next)=>{sessionUser=next?.user||null;render();setTimeout(()=>loadBookings(),0)});
+        client.auth.onAuthStateChange((_event,next)=>{sessionUser=next?.user||null;window.meetBell.managerToken(next?.access_token);render();setTimeout(()=>loadBookings(),0)});
         $('managerAuthForm').addEventListener('submit',signIn);
         $('managerSignup').addEventListener('click',signUp);
-        $('managerSignout').addEventListener('click',async()=>{await client.auth.signOut();sessionUser=null;render();cn('已退出管理员登录。 / Anda telah keluar.');});
+        $('managerSignout').addEventListener('click',async()=>{await client.auth.signOut();sessionUser=null;window.meetBell.managerToken();render();cn('已退出管理员登录。 / Anda telah keluar.');});
         roomsEl.addEventListener('click',e=>{const b=e.target.closest('[data-book-room]');if(b)toggleRoom(b.dataset.bookRoom)});
         roomsEl.addEventListener('change',e=>{const input=e.target.closest('[data-arrival-time]');if(input)saveArrivalTime(input.dataset.arrivalTime,input.value)});
         document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshBookings()});
@@ -249,5 +301,10 @@
     })();
   </script>
 
+  <script>
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {}));
+    }
+  </script>
 </body>
 </html>
