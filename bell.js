@@ -341,16 +341,12 @@
       if (actions.childElementCount) section.append(actions);
       if (photoFirst) blocks.push(section);
       else blocks.unshift(section);
-    } else {
-      const start = actionButton('第一道菜上桌 · 开始计时','Hidangan pertama tersaji · Mulai','start',null,!photoFirst);
-      if (photoFirst) extras.push(start);
-      else {
-        const actions = element('div');
-        actions.className = 'actions room-task';
-        actions.append(start);
-        blocks.push(actions);
-      }
-      if (!photos.length) extras.push(actionButton('补登记离场并拍照','Catat tamu pergi tanpa timer, lalu foto','depart-without-timer'));
+    } else if (!photos.length && roomFilter !== 'photo') {
+      const actions = element('div');
+      actions.className = 'actions room-task';
+      actions.append(actionButton('第一道菜上桌 · 开始计时','Hidangan pertama tersaji · Mulai','start',null,true));
+      blocks.push(actions);
+      extras.push(actionButton('补登记离场并拍照','Catat tamu pergi tanpa timer, lalu foto','depart-without-timer'));
     }
     if (extras.length) {
       const more = element('details');
