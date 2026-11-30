@@ -39,7 +39,9 @@
 #room-grid small, #room-detail small, #room-manager small, .room-tools small { display: block; font-weight: 500; }
 #room-grid .bell-reservation { font-weight: 750; margin: .18rem .1rem 0; }
 .room-tile[data-tone="free"] .bell-reservation { color: #a91828; }
-.room-tile[data-tone="reserved"] { color: #183b63; background: #dcecff; border-color: #698aab; }
+.room-tile[data-tone="reserved"], .booking-room.reserved { color: #fff; background: #1744aa; border-color: #1744aa; }
+.booking-room.reserved .room-state { color: #fff; }
+.booking-card.reserved { background: #edf3ff; border-color: #8aa9ed; }
 .room-tools label input, #room-review-day { min-height: 2.75rem; border: 1px solid #91a397; border-radius: .5rem; padding: .45rem; max-width: 100%; }
 #room-employee { min-height: 2.75rem; min-width: 10rem; max-width: 100%; border: 1px solid #91a397; border-radius: .5rem; padding: .45rem; background: #fff; color: var(--ink); }
 #room-employee-form { flex-basis: 100%; padding: .7rem; border: 1px solid var(--line); border-radius: .55rem; background: var(--paper); }
