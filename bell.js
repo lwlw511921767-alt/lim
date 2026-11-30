@@ -11,7 +11,7 @@
   };
   const errors = {
     conflict:'其他设备已更新，请查看最新状态。 / Data sudah diubah. Lihat status terbaru.',
-    name_required:'请先填写姓名或工号。 / Isi nama atau nomor staf.',
+    name_required:'请先选择姓名，第一次使用请选择新增员工。 / Pilih nama atau tambahkan staf baru.',
     image:'照片无法上传，请换一张图片。 / Foto tidak dapat diunggah. Pilih foto lain.',
     forbidden:'这个入口需要管理权限。 / Akses manajer diperlukan.',
     unavailable:'同步暂不可用，请重试。 / Sinkronisasi terganggu. Coba lagi.',
@@ -92,9 +92,86 @@
     staffAccess(null);
     refresh();
   });
-  try { employee.value = localStorage.getItem('meet-room-employee') || ''; } catch {}
+  const employeeKey = 'meet-room-employee';
+  const namesKey = 'meet-room-employee-names';
+  const employeeForm = $('room-employee-form'), employeeName = $('room-employee-name');
+  const addEmployee = $('room-employee-add');
+  const cleanName = name => typeof name === 'string' ? name.trim().replace(/\s+/g, ' ').slice(0, 40) : '';
+  let names = [];
+
+  function mergeNames(values) {
+    const known = new Map(names.map(name => [name.toLowerCase(), name]));
+    for (const value of values) {
+      const name = cleanName(value);
+      if (name && !known.has(name.toLowerCase())) known.set(name.toLowerCase(), name);
+    }
+    names = [...known.values()];
+  }
+
+  function loadNames() {
+    try {
+      const stored = JSON.parse(localStorage.getItem(namesKey) || '[]');
+      if (Array.isArray(stored)) mergeNames(stored);
+      const last = cleanName(localStorage.getItem(employeeKey));
+      mergeNames([last]);
+      return last;
+    } catch { return ''; }
+  }
+
+  function showNames(selectedName) {
+    const placeholder = new Option('选择员工 / Pilih staf', '');
+    placeholder.disabled = true;
+    const choices = names.slice().sort((a, b) => a.localeCompare(b, undefined, {numeric:true}));
+    employee.replaceChildren(placeholder, ...choices.map(name => new Option(name, name)));
+    employee.value = choices.find(name => name.toLowerCase() === selectedName.toLowerCase()) || '';
+  }
+
+  function rememberEmployee() {
+    try {
+      localStorage.setItem(namesKey, JSON.stringify(names));
+      localStorage.setItem(employeeKey, employee.value);
+      return true;
+    } catch { return false; }
+  }
+
+  function closeEmployeeForm() {
+    employeeForm.hidden = true;
+    addEmployee.setAttribute('aria-expanded', 'false');
+    employeeForm.reset();
+  }
+
+  showNames(loadNames());
   employee.addEventListener('change', () => {
-    try { localStorage.setItem('meet-room-employee', employee.value.trim()); } catch {}
+    const name = employee.value;
+    loadNames();
+    showNames(name);
+    rememberEmployee();
+  });
+  addEmployee.addEventListener('click', () => {
+    employeeForm.hidden = false;
+    addEmployee.setAttribute('aria-expanded', 'true');
+    employeeName.focus();
+  });
+  $('room-employee-cancel').addEventListener('click', () => {
+    closeEmployeeForm();
+    addEmployee.focus();
+  });
+  employeeForm.addEventListener('submit', event => {
+    event.preventDefault();
+    const name = cleanName(employeeName.value);
+    if (!name) {
+      feedback('请输入新员工姓名或工号。 / Masukkan nama atau nomor staf.', true);
+      employeeName.focus();
+      return;
+    }
+    loadNames();
+    mergeNames([name]);
+    showNames(name);
+    const saved = rememberEmployee();
+    closeEmployeeForm();
+    employee.focus();
+    feedback(saved ? '已保存并选用员工。 / Staf disimpan dan dipilih.'
+      : '本次已选用员工，当前设备无法保存名单。 / Staf dipilih, tetapi perangkat tidak dapat menyimpan daftar.', !saved);
   });
 
   function element(tag, text) {

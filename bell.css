@@ -41,6 +41,8 @@
 .room-tile[data-tone="free"] .bell-reservation { color: #a91828; }
 .room-tile[data-tone="reserved"] { color: #183b63; background: #dcecff; border-color: #698aab; }
 .room-tools label input, #room-review-day { min-height: 2.75rem; border: 1px solid #91a397; border-radius: .5rem; padding: .45rem; max-width: 100%; }
+#room-employee { min-height: 2.75rem; min-width: 10rem; max-width: 100%; border: 1px solid #91a397; border-radius: .5rem; padding: .45rem; background: #fff; color: var(--ink); }
+#room-employee-form { flex-basis: 100%; padding: .7rem; border: 1px solid var(--line); border-radius: .55rem; background: var(--paper); }
 #room-detail, #room-manager { margin-bottom: 1.15rem; }
 .bell-booking-detail { display: block; }
 .bell-booking-detail .booking-card { max-width: 24rem; }
