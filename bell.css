@@ -23,6 +23,7 @@
 .room-task p, .room-audit-item p { margin: .38rem 0; }
 .room-task[data-tone="plates"] h3 { color: #a41824; }
 .room-task[data-tone="photo"] h3 { color: #8b4808; }
+#room-manager > summary { cursor: pointer; font-weight: 750; }
 #room-manager > label { display: block; margin-top: .75rem; }
 .room-audit-heading { align-items: center; justify-content: space-between; }
 .room-audit-item img { max-width: 100%; max-height: 30rem; display: block; border-radius: .55rem; margin-top: .5rem; }

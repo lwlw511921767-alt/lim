@@ -18,7 +18,7 @@
     @media(max-width:720px){.booking-rooms{grid-template-columns:repeat(3,minmax(0,1fr))}.manager-auth{grid-template-columns:1fr 1fr}.manager-auth .btn{width:100%}.booking-heading{flex-direction:column;gap:5px}}.shell{padding:22px 16px 40px}.top{align-items:flex-start}.top-right{font-size:11px}.top-right .live-dot{font-size:13px}.intro{align-items:flex-start;flex-direction:column}.stats{grid-template-columns:repeat(2,1fr);gap:8px}.stat{padding:12px}.stat strong{font-size:21px}.composer{grid-template-columns:1fr}.composer .btn{width:100%}.cards{grid-template-columns:1fr}.timer{font-size:29px}.history-item{flex-direction:column;gap:4px}}
     .booking-date{display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px;margin:0 0 14px;font-size:13px;font-weight:650}.booking-date input{min-height:44px;width:auto;max-width:100%;font:inherit}
   </style>
-  <link rel="stylesheet" href="./bell.css?v=5">
+  <link rel="stylesheet" href="./bell.css?v=20261204">
   <link rel="manifest" href="./manifest.webmanifest">
 </head>
 <body>
@@ -50,7 +50,7 @@
       <button class="light" type="button" id="room-employee-add" aria-expanded="false" aria-controls="room-employee-form">新增员工 / Tambah staf</button>
       <button class="light" type="button" id="bell-logout">退出员工账号 / Keluar</button>
       <button type="button" class="light" id="room-sound" aria-pressed="false">铃声未开启 / Bunyi belum aktif</button>
-      <button type="button" class="light" id="room-daily-records" hidden>每日记录 / Catatan harian</button>
+      <button type="button" class="light" id="room-daily-records" hidden>历史记录 / Riwayat layanan</button>
       <form class="room-tools" id="room-employee-form" hidden>
         <label>输入新员工姓名或工号 <small lang="id">Masukkan nama atau nomor staf</small>
           <input id="room-employee-name" type="text" maxlength="40" autocomplete="off" required>
@@ -115,17 +115,17 @@
         <div class="manager-session" id="managerSession" hidden><span id="managerEmailLabel"></span><button class="btn btn-light" id="managerSignout" type="button">退出 / Keluar</button></div>
       </details>
     </section>
-    <section id="room-manager" hidden aria-labelledby="room-manager-heading">
-      <h2 id="room-manager-heading" tabindex="-1">每日记录与复查 <small lang="id">Catatan dan pemeriksaan harian</small></h2>
+    <details id="room-manager" hidden>
+      <summary id="room-manager-heading">历史记录与复查 / Riwayat dan pemeriksaan</summary>
       <label>日期（帝力） / Tanggal (Dili) <input id="room-review-day" type="date" required></label>
-      <p>按开始服务的日期查询。未开计时的包厢按离场日期查询。<small lang="id">Gunakan tanggal mulai layanan. Jika timer tidak dimulai, gunakan tanggal tamu pergi.</small></p>
+      <p>按帝力日期查询，00:00 换日。按开台日期归档，未开计时的按离场日期归档。<small lang="id">Tanggal Dili berganti pukul 00.00. Catatan mengikuti tanggal mulai layanan, atau tanggal tamu pergi jika timer tidak dimulai.</small></p>
       <p id="room-metrics" role="status"></p>
       <div id="room-audit"></div>
-    </section>
+    </details>
   </main>
   <div class="toast" id="toast" role="status"></div>
   <script src="./supabase.js"></script>
-  <script src="./bell.js?v=5"></script>
+  <script src="./bell.js?v=20261204"></script>
   <script>
     (()=>{
       const KEY='meet-room-service-v1', STARTS_KEY='meet-room-start-log-v1', LIMIT=30*60*1000, HISTORY_DAYS=3;
@@ -137,7 +137,8 @@
       function saveStarts(){localStorage.setItem(STARTS_KEY,JSON.stringify(starts))}
       function backfillStarts(){const ids=new Set(starts.map(x=>x.id));let changed=false;for(const r of records){if(!ids.has(r.id)){starts.push({id:r.id,room:r.room,startedAt:r.startedAt});changed=true}}if(changed)saveStarts()}
       function pad(n){return String(n).padStart(2,'0')}
-      function dateKey(ms){const d=new Date(ms);return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`}
+      const dateKey=ms=>diliDate.format(ms);
+      const isTodaysTimer=(r,now=Date.now())=>dateKey(r.startedAt)===dateKey(now);
       function time(ms){const d=new Date(ms);return `${pad(d.getHours())}:${pad(d.getMinutes())}`}
       function duration(ms){const n=Math.max(0,Math.floor(ms/1000));return `${pad(Math.floor(n/60))}:${pad(n%60)}`}
       function escapeHtml(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
@@ -155,26 +156,33 @@
       function spokenRoom(room){const digit={1:'satu',3:'tiga',6:'enam',7:'tujuh',8:'delapan',9:'sembilan'};return String(room).split('').map(d=>digit[d]||d).join(' ')}
       function speakReminder(room,force=false){if(!('speechSynthesis'in window)){toast('此浏览器不支持语音播报 / Browser ini tidak mendukung pengumuman suara');return}if(force)speechSynthesis.cancel();else if(speechSynthesis.speaking||speechSynthesis.pending)return;const u=utterance('id-ID',`Ruang VIP ${spokenRoom(room)}. Waktunya mengganti piring. Silakan masuk ke ruang VIP sekarang.`);u.onerror=()=>toast('语音未能播放，请再点一次测试 / Suara gagal diputar, ketuk uji suara lagi');speechSynthesis.speak(u)}
       function testVoice(){if(!('speechSynthesis'in window)){toast('此浏览器不支持语音播报 / Browser ini tidak mendukung pengumuman suara');return}prepareAudio();speakReminder('111',true);chirp(6);toast('先播印尼语，约 6 秒后播放提示音 / Suara Indonesia dulu, nada berbunyi dalam 6 detik')}
-      async function syncWakeLock(){const active=records.some(r=>r.status==='active'||r.status==='due');if(active&&!document.hidden&&!wakeLock&&!wakeLockPending&&navigator.wakeLock){wakeLockPending=true;try{wakeLock=await navigator.wakeLock.request('screen');wakeLock.addEventListener('release',()=>{wakeLock=null})}catch{}finally{wakeLockPending=false}}else if(!active&&wakeLock){try{await wakeLock.release()}catch{}wakeLock=null}}
+      async function syncWakeLock(){const active=records.some(r=>isTodaysTimer(r)&&(r.status==='active'||r.status==='due'));if(active&&!document.hidden&&!wakeLock&&!wakeLockPending&&navigator.wakeLock){wakeLockPending=true;try{wakeLock=await navigator.wakeLock.request('screen');wakeLock.addEventListener('release',()=>{wakeLock=null})}catch{}finally{wakeLockPending=false}}else if(!active&&wakeLock){try{await wakeLock.release()}catch{}wakeLock=null}}
       function toast(msg){const el=$('toast');el.textContent=msg;el.classList.add('show');clearTimeout(toastTimer);toastTimer=setTimeout(()=>el.classList.remove('show'),3000)}
       function cleanup(){$('legacy-room-records').hidden=!records.length;const cutoff=Date.now()-HISTORY_DAYS*86400000;const old=records.length;records=records.filter(r=>r.status==='active'||r.status==='due'||r.finishedAt>cutoff);if(records.length!==old)save();const startCutoff=Date.now()-30*86400000,oldStarts=starts.length;starts=starts.filter(s=>s.startedAt>startCutoff);if(starts.length!==oldStarts)saveStarts()}
-      function markDue(){let changed=false;const now=Date.now(),newlyDue=[];for(const r of records){const reminderAt=r.remindAt||r.startedAt+LIMIT;if(r.status==='active'&&now>=reminderAt){r.status='due';r.dueAt=reminderAt;changed=true;newlyDue.push(r);notify(`包厢 ${r.room} 需要更换餐碟 / Ruang VIP ${r.room}: ganti piring`,`第一道菜已上 30 分钟 / Hidangan pertama tersaji 30 menit lalu`)}}if(changed){save();chirp();for(const r of newlyDue)speakReminder(r.room)}const due=records.filter(r=>r.status==='due');if(due.length&&!alarmTimer){alarmTimer=setInterval(()=>{const waiting=records.filter(r=>r.status==='due');if(waiting.length){chirp();if('speechSynthesis'in window&&!speechSynthesis.speaking&&!speechSynthesis.pending){const r=waiting[voiceCursor%waiting.length];voiceCursor++;speakReminder(r.room)}}else{clearInterval(alarmTimer);alarmTimer=null}},20000)}else if(!due.length&&alarmTimer){clearInterval(alarmTimer);alarmTimer=null}}
+      function markDue(){let changed=false;const now=Date.now(),newlyDue=[];for(const r of records){if(!isTodaysTimer(r,now))continue;const reminderAt=r.remindAt||r.startedAt+LIMIT;if(r.status==='active'&&now>=reminderAt){r.status='due';r.dueAt=reminderAt;changed=true;newlyDue.push(r);notify(`包厢 ${r.room} 需要更换餐碟 / Ruang VIP ${r.room}: ganti piring`,`第一道菜已上 30 分钟 / Hidangan pertama tersaji 30 menit lalu`)}}if(changed){save();chirp();for(const r of newlyDue)speakReminder(r.room)}const due=records.filter(r=>isTodaysTimer(r)&&r.status==='due');if(due.length&&!alarmTimer){alarmTimer=setInterval(()=>{const waiting=records.filter(r=>isTodaysTimer(r)&&r.status==='due');if(waiting.length){chirp();if('speechSynthesis'in window&&!speechSynthesis.speaking&&!speechSynthesis.pending){const r=waiting[voiceCursor%waiting.length];voiceCursor++;speakReminder(r.room)}}else{clearInterval(alarmTimer);alarmTimer=null}},20000)}else if(!due.length&&alarmTimer){clearInterval(alarmTimer);alarmTimer=null}}
       function finish(id){const r=records.find(x=>x.id===id);if(!r)return;stopCurrentAlert();r.status='done';r.finishedAt=Date.now();save();render();markDue();toast(`包厢 ${r.room}：已完成换碟 / Ruang VIP ${r.room}: penggantian piring selesai`)}
       function snooze(id){const r=records.find(x=>x.id===id);if(!r)return;r.status='active';r.remindAt=Date.now()+5*60*1000;r.snoozed=true;save();render();markDue();toast(`包厢 ${r.room}：延后 5 分钟 / Ruang VIP ${r.room}: diingatkan lagi 5 menit`)}
       function remove(id){const r=records.find(x=>x.id===id);records=records.filter(x=>x.id!==id);save();render();markDue();if(r)toast(`包厢 ${r.room}：计时已取消 / Ruang VIP ${r.room}: timer dibatalkan`)}
       function render(){
-        cleanup();syncWakeLock();const todayKey=dateKey(Date.now()),active=records.filter(r=>r.status==='active'||r.status==='due').sort((a,b)=>a.startedAt-b.startedAt),done=records.filter(r=>r.status==='done'&&dateKey(r.finishedAt)===todayKey).sort((a,b)=>b.finishedAt-a.finishedAt),startedToday=starts.filter(s=>dateKey(s.startedAt)===todayKey);
-        $('activeCount').textContent=records.filter(r=>r.status==='active').length;$('dueCount').textContent=records.filter(r=>r.status==='due').length;$('doneCount').textContent=done.length;$('todayRoomCount').textContent=new Set(startedToday.map(s=>s.room)).size;$('todayStartSessions').textContent=`共 ${startedToday.length} 次启动 / Total ${startedToday.length} timer`;
+        cleanup();syncWakeLock();const todayKey=dateKey(Date.now()),active=records.filter(r=>isTodaysTimer(r)&&(r.status==='active'||r.status==='due')).sort((a,b)=>a.startedAt-b.startedAt),done=records.filter(r=>r.status==='done'&&dateKey(r.finishedAt)===todayKey).sort((a,b)=>b.finishedAt-a.finishedAt),startedToday=starts.filter(s=>dateKey(s.startedAt)===todayKey);
+        $('activeCount').textContent=active.filter(r=>r.status==='active').length;$('dueCount').textContent=records.filter(r=>isTodaysTimer(r)&&r.status==='due').length;$('doneCount').textContent=done.length;$('todayRoomCount').textContent=new Set(startedToday.map(s=>s.room)).size;$('todayStartSessions').textContent=`共 ${startedToday.length} 次启动 / Total ${startedToday.length} timer`;
         $('activeLabel').innerHTML=`${active.length} 个包厢 <span class="id-inline">/ ${active.length} ruang</span>`;$('historyCount').textContent=done.length?`（${done.length}）`:'';
         if(!active.length){$('cards').innerHTML=`<div class="empty"><strong>${bi('目前没有正在计时的包厢','Belum ada timer ruang VIP')}</strong>客人第一道菜上桌后，在上方登记并开始计时。<small class="id">Daftarkan ruang VIP dan mulai timer setelah hidangan pertama tersaji.</small></div>`}
         else{$('cards').innerHTML=active.map(r=>{const due=r.status==='due';const reminderAt=r.remindAt||r.startedAt+LIMIT;const remaining=reminderAt-Date.now();const overdue=Date.now()-reminderAt;return `<article class="card ${due?'due':'running'}"><div class="card-top"><div><div class="room">包厢 ${escapeHtml(r.room)}<small class="id">Ruang VIP ${escapeHtml(r.room)}</small></div><div class="note">${r.guest?escapeHtml(r.guest)+' · ':''}第一道菜 ${time(r.startedAt)} 上桌<small class="id">Hidangan pertama tersaji pukul ${time(r.startedAt)}</small></div></div><span class="badge ${due?'due':''}">${due?bi('需要立即进场','Segera masuk'):bi('计时中','Sedang menghitung')}</span></div><div class="timer-row"><div class="timer">${due?'00:00':duration(remaining)}</div><div class="timer-label">${due?`已超时 ${duration(overdue)}<small class="id">Terlambat ${duration(overdue)}</small>`:`后提醒更换餐碟<small class="id">Waktu menuju pengingat ganti piring</small>`}</div></div><div class="meta"><span>${r.snoozed?`已延后 5 分钟<small class="id">Ditunda 5 menit</small>`:''}目标时间 ${time(reminderAt)}<small class="id">Waktu pengingat</small></span><div class="actions">${due?`<button class="btn btn-light btn-small" data-snooze="${r.id}">${bi('延后 5 分钟','Tunda 5 menit')}</button><button class="btn btn-done btn-small" data-finish="${r.id}">${bi('已经更换','Sudah diganti')}</button>`:`<button class="btn btn-light btn-small" data-remove="${r.id}">${bi('取消','Batalkan')}</button>`}</div></div></article>`}).join('')}
         $('historyList').innerHTML=done.length?done.map(r=>`<div class="history-item"><strong>包厢 ${escapeHtml(r.room)}${r.guest?' · '+escapeHtml(r.guest):''}<small class="id">Ruang VIP ${escapeHtml(r.room)}</small></strong><span>第一道菜 ${time(r.startedAt)} · 完成换碟 ${time(r.finishedAt)}<small class="id">Hidangan pertama ${time(r.startedAt)} · Piring diganti ${time(r.finishedAt)}</small></span></div>`).join(''):`<div class="history-item">今天还没有完成记录<small class="id">Belum ada catatan selesai hari ini</small></div>`;
       }
-      $('startForm').addEventListener('submit',async e=>{e.preventDefault();const room=$('room').value.trim(),guest=$('guest').value.trim();if(!room)return;const exists=records.some(r=>r.status!=='done'&&r.room.toLowerCase()===room.toLowerCase());if(exists&&!confirm(`包厢 ${room} 已有未完成计时。仍要再开一条吗？ / Ruang VIP ${room} masih memiliki timer aktif. Mulai timer baru?`))return;prepareAudio();await askNotification();const startedAt=Date.now(),id=crypto.randomUUID?crypto.randomUUID():String(startedAt)+Math.random();records.push({id,room,guest,startedAt,remindAt:startedAt+LIMIT,status:'active'});starts.push({id,room,startedAt});save();saveStarts();render();$('room').value='';$('guest').value='';toast(`包厢 ${room}：已开始 30 分钟计时 / Ruang VIP ${room}: timer 30 menit dimulai`);});
+      $('startForm').addEventListener('submit',async e=>{e.preventDefault();const room=$('room').value.trim(),guest=$('guest').value.trim();if(!room)return;const exists=records.some(r=>isTodaysTimer(r)&&r.status!=='done'&&r.room.toLowerCase()===room.toLowerCase());if(exists&&!confirm(`包厢 ${room} 已有未完成计时。仍要再开一条吗？ / Ruang VIP ${room} masih memiliki timer aktif. Mulai timer baru?`))return;prepareAudio();await askNotification();const startedAt=Date.now(),id=crypto.randomUUID?crypto.randomUUID():String(startedAt)+Math.random();records.push({id,room,guest,startedAt,remindAt:startedAt+LIMIT,status:'active'});starts.push({id,room,startedAt});save();saveStarts();render();$('room').value='';$('guest').value='';toast(`包厢 ${room}：已开始 30 分钟计时 / Ruang VIP ${room}: timer 30 menit dimulai`);});
       $('cards').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.finish)finish(b.dataset.finish);if(b.dataset.snooze)snooze(b.dataset.snooze);if(b.dataset.remove)remove(b.dataset.remove)});
       $('testVoice').addEventListener('click',testVoice);
       backfillStarts();
-      function tick(){const now=Date.now(),d=new Date(now);$('now').textContent=`${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;$('today').innerHTML=`${d.getMonth()+1}月${d.getDate()}日 <span class="id-inline">/ ${pad(d.getDate())}-${pad(d.getMonth()+1)}</span>`;markDue();render()}
+      const diliDate=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Dili',year:'numeric',month:'2-digit',day:'2-digit'});
+      const diliTime=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Dili',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'});
+      function tick(){
+        const now=Date.now(),[,month,day]=diliDate.format(now).split('-');
+        $('now').textContent=diliTime.format(now);
+        $('today').innerHTML=`${Number(month)}月${Number(day)}日 <span class="id-inline">/ ${day}-${month}</span>`;
+        markDue();render();
+      }
       document.addEventListener('visibilitychange',()=>{if(!document.hidden){tick()}});window.addEventListener('focus',tick);tick();setInterval(tick,1000);
     })();
   </script>
@@ -210,6 +218,7 @@
         $('managerEmailLabel').textContent=sessionUser?`已登录：${escapeText(sessionUser.email||'管理员')}`:'';
       }
       async function loadBookings(){
+        if(rollBookingDate())return;
         if(!client){err('共享同步暂不可用，请检查网络 / Sinkronisasi belum tersedia. Periksa koneksi internet.');return}
         const date=selectedDate,request=++bookingRequest;
         let result=await client.from('meet_room_reservations').select('room,is_reserved,arrival_time').eq('reservation_date',date);
@@ -217,7 +226,7 @@
         if(!hasArrival){
           result=await client.from('meet_room_reservations').select('room,is_reserved').eq('reservation_date',date);
         }
-        if(request!==bookingRequest||date!==selectedDate)return;
+        if(rollBookingDate()||request!==bookingRequest||date!==selectedDate)return;
         if(result.error){bookingsReady=false;bookingsFailed=true;render();err('读取预定失败：'+result.error.message);return}
         arrivalColumnAvailable=hasArrival;bookingsReady=true;bookingsFailed=false;
         bookings={};for(const row of result.data||[])bookings[row.room]={is_reserved:row.is_reserved===true,arrival_time:row.arrival_time||null};
@@ -237,6 +246,7 @@
         });
       }
       async function toggleRoom(room){
+        if(rollBookingDate())return;
         const date=selectedDate,key=date+':'+room;
         if(!sessionUser||!bookingsReady||busy.has(key))return;
         busy.add(key);render();
@@ -250,6 +260,7 @@
         await loadBookings();
       }
       async function saveArrivalTime(room,value){
+        if(rollBookingDate())return;
         const date=selectedDate,key=date+':'+room;
         if(!sessionUser||!bookingsReady||busy.has(key)||!arrivalColumnAvailable||bookings[room]?.is_reserved!==true)return;
         busy.add(key);render();
@@ -285,13 +296,14 @@
         render();
         if(client){subscribe();loadBookings();}
       }
-      function refreshBookings(){
+      function rollBookingDate(){
         const current=bookingToday();
-        if(current!==today){
-          today=current;dateInput.min=today;
-          if(selectedDate<today){selectBookingDate(today);return}
-        }
-        loadBookings();
+        if(current===today)return false;
+        const followsToday=selectedDate===today;
+        today=current;dateInput.min=today;
+        if(!followsToday&&selectedDate>=today)return false;
+        selectBookingDate(today);
+        return true;
       }
       async function start(){
         dateInput.min=today;dateInput.value=selectedDate;
@@ -306,16 +318,16 @@
         sessionUser=data.session?.user||null;
         window.meetBell.managerToken(data.session?.access_token);
         render();
-        await loadBookings();subscribe();
+        subscribe();loadBookings();
         client.auth.onAuthStateChange((_event,next)=>{sessionUser=next?.user||null;window.meetBell.managerToken(next?.access_token);render();setTimeout(()=>loadBookings(),0)});
         $('managerAuthForm').addEventListener('submit',signIn);
         $('managerSignup').addEventListener('click',signUp);
         $('managerSignout').addEventListener('click',async()=>{await client.auth.signOut();sessionUser=null;window.meetBell.managerToken();render();cn('已退出管理员登录。 / Anda telah keluar.');});
         roomsEl.addEventListener('click',e=>{const b=e.target.closest('[data-book-room]');if(b)toggleRoom(b.dataset.bookRoom)});
         roomsEl.addEventListener('change',e=>{const input=e.target.closest('[data-arrival-time]');if(input)saveArrivalTime(input.dataset.arrivalTime,input.value)});
-        document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshBookings()});
-        window.addEventListener('focus',refreshBookings);
-        setInterval(()=>{if(bookingToday()!==today)refreshBookings()},30000);
+        document.addEventListener('visibilitychange',()=>{if(!document.hidden)loadBookings()});
+        window.addEventListener('focus',loadBookings);
+        setInterval(()=>{if(bookingToday()!==today)loadBookings()},30000);
       }
       start();
     })();

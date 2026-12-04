@@ -3,6 +3,7 @@
 (() => {
   const $ = id => document.getElementById(id);
   const rooms = ['111', '333', '666', '777', '888', '999'];
+  const diliDay = new Intl.DateTimeFormat('sv-SE', {timeZone:'Asia/Dili', year:'numeric', month:'2-digit', day:'2-digit'});
   const hour = new Intl.DateTimeFormat('en-GB', {timeZone:'Asia/Dili', hour:'2-digit', minute:'2-digit', hourCycle:'h23'});
   const labels = {
     plates:['待换碟', 'Ganti piring'], photo:['待拍照', 'Perlu foto'],
@@ -29,9 +30,11 @@
   const cameraCapture = $('room-camera-capture'), cameraRetry = $('room-camera-retry');
   const cameraUpload = $('room-camera-upload'), cameraStatus = $('room-camera-status');
   const dailyRecords = $('room-daily-records');
+  const historyPanel = $('room-manager');
   let cameraAttempt = 0, capturedPhoto = null, capturedUrl = '';
   let selected = '', roomFilter = 'all', visits = [], nowOffset = 0, fetchNumber = 0, ready = false, loaded = false;
   let pendingPhoto = null, saving = false, detailKey = '', gridKey = '', reviewKey = '';
+  let workDay = '', reviewToday = '', reviewRequest = 0, reviewPending = '';
   let audio, lastAlarm = 0, wakeLock, wakePending = false, alarmRoom = 0;
   const api = document.documentElement.dataset.bellApi || 'https://judian-kitchen-soc.zanypoppy33.chatgpt.site/bell';
   const staffSessionKey = 'meet-room-bell-staff';
@@ -218,10 +221,18 @@
     return result;
   }
 
-  function describeState(room) {
-    const current = visits.find(v => v.room === room && v.departedAt === null);
-    const photos = visits.filter(v => v.room === room && v.departedAt !== null && v.photoAt === null);
-    const plates = current && current.changedAt === null && current.dueAt <= Date.now() + nowOffset;
+  function isCurrentDay(now = Date.now() + nowOffset) {
+    return workDay === diliDay.format(now);
+  }
+
+  function todaysVisits(now = Date.now() + nowOffset) {
+    return isCurrentDay(now) ? visits.filter(visit => visit.day === workDay) : [];
+  }
+
+  function describeState(room, workingVisits = todaysVisits(), now = Date.now() + nowOffset) {
+    const current = workingVisits.find(v => v.room === room && v.departedAt === null);
+    const photos = workingVisits.filter(v => v.room === room && v.departedAt !== null && v.photoAt === null);
+    const plates = current && current.changedAt === null && current.dueAt <= now;
     const state = plates ? 'plates' : photos.length ? 'photo' : current ? current.changedAt ? 'changed' : 'service' : 'free';
     return {current, photos, plates, state};
   }
@@ -256,17 +267,18 @@
 
   function renderRooms() {
     const now = Date.now() + nowOffset;
+    const workingVisits = todaysVisits(now), available = loaded && isCurrentDay(now);
     const states = rooms.map(room => {
-      const tasks = describeState(room);
+      const tasks = describeState(room, workingVisits, now);
       return {room, ...tasks, age:taskAge(tasks, now)};
     });
-    const nextGrid = JSON.stringify([selected, roomFilter, loaded, bookings, states.map(({state,plates,photos,age}) => [state,Boolean(plates),photos.length,age])]);
+    const nextGrid = JSON.stringify([selected, roomFilter, available, bookings, states.map(({state,plates,photos,age}) => [state,Boolean(plates),photos.length,age])]);
     if (gridKey !== nextGrid) {
       gridKey = nextGrid;
       for (const filter of ['plates','photo']) {
-        $('room-count-' + filter).textContent = loaded ? states.filter(state => matchesTasks(state, filter)).length : '—';
+        $('room-count-' + filter).textContent = available ? states.filter(state => matchesTasks(state, filter)).length : '—';
       }
-      $('room-filter-empty').hidden = !loaded || states.some(state => matchesTasks(state, roomFilter));
+      $('room-filter-empty').hidden = !available || states.some(state => matchesTasks(state, roomFilter));
       for (const filter of roomFilters.querySelectorAll('[data-filter]')) {
         filter.setAttribute('aria-pressed', String(filter.dataset.filter === roomFilter));
       }
@@ -284,8 +296,8 @@
         tile.children[4].textContent = age;
         tile.children[4].hidden = !age;
         tile.setAttribute('aria-pressed', String(selected === room));
-        tile.children[1].textContent = reserved ? '已预订' : loaded ? labels[state][0] + (plates && photos.length ? ' · 待拍照' : '') : '—';
-        tile.children[2].textContent = reserved ? 'Dipesan' : loaded ? labels[state][1] + (plates && photos.length ? ' · Perlu foto' : '') : '';
+        tile.children[1].textContent = reserved ? '已预订' : available ? labels[state][0] + (plates && photos.length ? ' · 待拍照' : '') : '—';
+        tile.children[2].textContent = reserved ? 'Dipesan' : available ? labels[state][1] + (plates && photos.length ? ' · Perlu foto' : '') : '';
       }
     }
 
@@ -294,7 +306,7 @@
     if (!selected) return;
     const state = states.find(item => item.room === selected);
     const minute = Math.floor(now / 60_000);
-    const nextDetail = JSON.stringify([selected, roomFilter, state, ready, saving, minute]);
+    const nextDetail = JSON.stringify([selected, roomFilter, state, ready && available, saving, minute]);
     if (detailKey === nextDetail) return;
     detailKey = nextDetail;
     $('room-heading').textContent = `包厢 ${selected} / Ruang VIP ${selected}`;
@@ -360,7 +372,7 @@
       blocks.push(more);
     }
     content.replaceChildren(...blocks);
-    for (const button of content.querySelectorAll('button')) button.disabled = !ready || saving;
+    for (const button of content.querySelectorAll('button')) button.disabled = !ready || !available || saving;
   }
 
   async function refresh() {
@@ -370,21 +382,27 @@
       const data = await request();
       if (number !== fetchNumber) return;
       visits = data.visits;
+      workDay = data.today;
       nowOffset = data.now - Date.now();
       login.hidden = true;
       tools.hidden = false;
       $('bell-logout').hidden = data.manager || !live(staffSession);
-      if (!data.manager) clearAudit();
+      if (!data.manager) historyPanel.open = false;
       loaded = true;
       ready = true;
       connection.textContent = `已同步 ${hour.format(data.now)} / Tersinkron`;
       connection.removeAttribute('data-error');
-      $('room-manager').hidden = dailyRecords.hidden = !data.manager;
-      if (data.manager) {
-        reviewDate.max = data.today;
-        if (!reviewDate.value) reviewDate.value = data.today;
+      historyPanel.hidden = dailyRecords.hidden = !data.manager;
+      if (data.manager && data.today !== reviewToday) {
+        const followsToday = !reviewDate.value || reviewDate.value === reviewToday;
+        reviewToday = data.today;
+        reviewDate.max = reviewToday;
+        if (followsToday || reviewDate.value > reviewToday) {
+          reviewDate.value = reviewToday;
+          clearAudit();
+        }
       }
-      if (pendingPhoto && !visits.some(v => v.id === pendingPhoto && v.photoAt === null)) {
+      if (pendingPhoto && !todaysVisits().some(v => v.id === pendingPhoto && v.photoAt === null)) {
         closePhoto();
       }
       renderRooms();
@@ -397,7 +415,9 @@
         login.hidden = false;
         loaded = false;
         visits = [];
-        $('room-manager').hidden = dailyRecords.hidden = true;
+        workDay = '';
+        historyPanel.open = false;
+        historyPanel.hidden = dailyRecords.hidden = true;
         closePhoto();
         clearAudit();
       }
@@ -490,7 +510,7 @@
 
   $('room-visits').addEventListener('click', async event => {
     const button = event.target.closest('button[data-action]');
-    if (!button || saving || !ready) return;
+    if (!button || saving || !ready || !isCurrentDay()) return;
     const name = requireEmployee();
     if (!name) return;
     const {action, visit} = button.dataset;
@@ -627,7 +647,7 @@
   $('room-photo-cancel').addEventListener('click', () => { if (!saving) closePhoto(); });
   photoForm.addEventListener('submit', async event => {
     event.preventDefault();
-    if (!pendingPhoto || !capturedPhoto || saving) return;
+    if (!pendingPhoto || !capturedPhoto || saving || !isCurrentDay()) return;
     const name = requireEmployee(), body = capturedPhoto, id = pendingPhoto, room = selected;
     if (!name) return;
     saving = true;
@@ -660,21 +680,22 @@
     heading.className = 'room-audit-heading';
     heading.append(element('h3', 'VIP ' + visit.room));
     const plate = visit.changedAt
-      ? (visit.changedAt <= visit.dueAt ? '按时换碟 / Tepat waktu' : '超时换碟 / Terlambat')
+      ? (visit.changedAt <= visit.dueAt ? '通过 · 按时换碟 / Lulus · Tepat waktu' : '已换碟 · 超时 / Piring diganti · Terlambat')
       : !visit.startedAt ? '未启动计时 / Timer tidak dimulai'
-        : visit.departedAt ? (visit.departedAt >= visit.dueAt ? '离场未换碟 / Tamu pergi sebelum piring diganti' : '未到换碟时间已离场 / Tamu pergi sebelum jadwal')
-          : '未完成 / Belum selesai';
+        : visit.departedAt && visit.departedAt < visit.dueAt ? '未到换碟时间已离场 / Tamu pergi sebelum jadwal'
+          : '未换碟 / Piring belum diganti';
     heading.append(element('strong', plate));
     item.append(heading);
     if (visit.startedAt) item.append(element('p', `开计时 / Mulai ${hour.format(visit.startedAt)} · ${visit.startedBy} · 应换 / Jadwal ${hour.format(visit.dueAt)}`));
     if (visit.changedAt) item.append(element('p', `换碟 / Ganti piring ${hour.format(visit.changedAt)} · ${visit.changedBy}`));
     if (visit.departedAt) item.append(element('p', `离场 / Tamu pergi ${hour.format(visit.departedAt)} · ${visit.departedBy}`));
+    if (!visit.departedAt) item.append(element('p','未登记离场 / Kepergian belum tercatat'));
     if (!visit.photoAt) {
-      if (visit.departedAt) item.append(element('p','待拍照 / Perlu foto'));
+      item.append(element('p','未拍照 / Belum difoto'));
       return item;
     }
     const photoDetails = element('details');
-    photoDetails.append(element('summary', `桌面照片 / Foto meja ${hour.format(visit.photoAt)} · ${visit.photoBy}`));
+    photoDetails.append(element('summary', `已拍照 · 查看照片 / Sudah difoto · Lihat foto ${hour.format(visit.photoAt)} · ${visit.photoBy}`));
     const image = element('img');
     photoDetails.addEventListener('toggle', async () => {
       if (!photoDetails.open || image.src || image.dataset.loading) return;
@@ -714,12 +735,15 @@
   }
   async function loadReview() {
     const day = reviewDate.value;
-    if (!day) return;
+    if (!day || !reviewDate.validity.valid || historyPanel.hidden || !historyPanel.open || reviewPending === day) return;
+    const requestId = ++reviewRequest;
+    reviewPending = day;
+    const stillVisible = () => requestId === reviewRequest && reviewDate.value === day && !historyPanel.hidden && historyPanel.open;
     const audit = $('room-audit');
     const metrics = $('room-metrics');
     try {
       const data = await request('?day=' + encodeURIComponent(day));
-      if (reviewDate.value !== day || $('room-manager').hidden) return;
+      if (!stillVisible()) return;
       const key = JSON.stringify([day, data.visits]);
       if (key === reviewKey) return;
       clearAudit();
@@ -734,13 +758,29 @@
       audit.replaceChildren(...(rows.length ? rows.map(auditEntry) : [element('p','当天暂无记录 / Belum ada catatan.')]));
       for (const select of audit.querySelectorAll('select')) select.disabled = saving;
     } catch {
-      if (reviewDate.value !== day || $('room-manager').hidden) return;
+      if (!stillVisible()) return;
       clearAudit();
       metrics.textContent = errors.unavailable;
+    } finally {
+      if (requestId === reviewRequest) reviewPending = '';
     }
   }
-  reviewDate.addEventListener('change', loadReview);
+  reviewDate.addEventListener('change', () => {
+    resetHistory();
+    loadReview();
+  });
+  historyPanel.addEventListener('toggle', () => {
+    if (historyPanel.open) loadReview();
+    else resetHistory();
+  });
+  function resetHistory() {
+    reviewRequest++;
+    reviewPending = '';
+    clearAudit();
+  }
   dailyRecords.addEventListener('click', () => {
+    if (historyPanel.hidden) return;
+    historyPanel.open = true;
     const heading = $('room-manager-heading');
     heading.scrollIntoView({block:'start'});
     heading.focus({preventScroll:true});
@@ -793,9 +833,10 @@
   }
 
   function tick() {
-    renderRooms();
     const local = Date.now(), now = local + nowOffset;
-    const waiting = visits.filter(v => v.departedAt === null && v.changedAt === null);
+    if (pendingPhoto && !isCurrentDay(now) && !saving) closePhoto();
+    renderRooms();
+    const waiting = todaysVisits(now).filter(v => v.departedAt === null && v.changedAt === null);
     if (ready && waiting.length && !document.hidden && navigator.wakeLock && !wakeLock && !wakePending) {
       wakePending = true;
       navigator.wakeLock.request('screen').then(lock => {
