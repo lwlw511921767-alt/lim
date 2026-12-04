@@ -105,13 +105,13 @@
       <div id="bookingRooms" class="booking-rooms bell-booking-detail" aria-live="polite"></div>
       <div id="bookingStatus" class="booking-status" role="status">正在连接共享预定表…</div>
       <details class="booking-admin"><summary>管理员登录 / Masuk administrator</summary>
-        <p class="booking-help">管理员用账号和 PIN 登录。员工仍可查看预订。<small class="id">Administrator masuk dengan nama pengguna dan PIN. Staf tetap dapat melihat reservasi.</small></p>
+        <p class="booking-help">管理员用账号和 PIN 登录。同一浏览器的标签页共用管理员登录。员工仍可查看预订。<small class="id">Administrator masuk dengan nama pengguna dan PIN. Tab di peramban yang sama memakai sesi administrator yang sama. Staf tetap dapat melihat reservasi.</small></p>
         <form id="managerAuthForm" class="manager-auth">
           <div class="field"><label for="managerUsername">管理员账号 / Akun administrator</label><input id="managerUsername" name="username" autocomplete="username" value="meet01" maxlength="40" required></div>
           <div class="field"><label for="managerPassword">管理员 PIN / PIN administrator</label><input id="managerPassword" name="password" type="password" autocomplete="current-password" inputmode="numeric" maxlength="128" required></div>
           <button class="btn btn-primary" type="submit">登录 / Masuk</button>
         </form>
-        <div class="manager-session" id="managerSession" hidden><span id="managerSessionLabel"></span><button class="btn btn-light" id="managerSignout" type="button">退出 / Keluar</button></div>
+        <div class="manager-session" id="managerSession" hidden><span id="managerSessionLabel"></span><button class="btn btn-light" id="managerSignout" type="button">退出管理员 / Keluar admin</button></div>
       </details>
     </section>
     <details id="room-manager" hidden>
@@ -124,7 +124,7 @@
   </main>
   <div class="toast" id="toast" role="status"></div>
   <script src="./supabase.js"></script>
-  <script src="./bell.js?v=20261204-guests"></script>
+  <script src="./bell.js?v=20261204-monthly"></script>
   <script>
     (()=>{
       const KEY='meet-room-service-v1', STARTS_KEY='meet-room-start-log-v1', LIMIT=30*60*1000, HISTORY_DAYS=3;

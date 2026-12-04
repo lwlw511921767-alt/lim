@@ -39,11 +39,73 @@
   const api = document.documentElement.dataset.bellApi || 'https://judian-kitchen-soc.zanypoppy33.chatgpt.site/bell';
   const staffSessionKey = 'meet-room-bell-staff';
   const managerSessionKey = 'meet-room-bell-manager';
+  const migratedManagerKey = 'meet-room-bell-manager-migrated';
   const login = $('bell-login'), tools = $('bell-tools'), photoURLs = new Set();
   let staffSession, managerSession, bookings = {}, onSelect = () => {}, onManager = () => {};
-  try { staffSession = JSON.parse(localStorage.getItem(staffSessionKey)); } catch {}
-  try { managerSession = JSON.parse(sessionStorage.getItem(managerSessionKey)); } catch {}
-  const live = session => session && session.expires * 1000 - Date.now() > 5000;
+  const live = session => Boolean(session && session.expires * 1000 - Date.now() > 5000);
+
+  function signedSession(value, role) {
+    const match = typeof value?.token === 'string'
+      ? /^bell\.(staff|manager)\.([1-9]\d{9})\.[\w-]{24}\.[\w-]{43}$/.exec(value.token) : null;
+    if (!match || match[1] !== role || value.role !== role || value.expires !== Number(match[2])) return null;
+    const {token, expires} = value;
+    return role === 'manager' ? {token, expires, role, canBook:value.canBook === true} : {token, expires, role};
+  }
+
+  function parseSession(raw, role) {
+    try { return signedSession(JSON.parse(raw), role); }
+    catch { return null; }
+  }
+
+  function localValue(key) {
+    try { return localStorage.getItem(key); }
+    catch { return null; }
+  }
+
+  function persistedManager() {
+    const primary = localValue(managerSessionKey);
+    return parseSession(primary === null ? localValue(migratedManagerKey) : primary, 'manager');
+  }
+
+  function clearMigratedManager() {
+    try { localStorage.removeItem(migratedManagerKey); } catch {}
+  }
+
+  function writeManager(session) {
+    try { localStorage.setItem(managerSessionKey, JSON.stringify(session)); } catch {}
+    clearMigratedManager();
+  }
+
+  function restoreManager() {
+    let legacy;
+    try { legacy = parseSession(sessionStorage.getItem(managerSessionKey), 'manager'); } catch {}
+    try { sessionStorage.removeItem(managerSessionKey); } catch {}
+    const primary = localValue(managerSessionKey);
+    const saved = persistedManager();
+    if (primary !== null) {
+      clearMigratedManager();
+      if (live(saved)) return saved;
+      if (primary !== 'null' && localValue(managerSessionKey) === primary) writeManager(null);
+      return null;
+    }
+    if (live(saved) && (!live(legacy) || saved.expires >= legacy.expires)) return saved;
+    if (!live(legacy)) {
+      if (saved && localValue(managerSessionKey) === null) writeManager(null);
+      return null;
+    }
+    // Separate storage prevents a late migration in an old tab overwriting a new login or logout.
+    try { localStorage.setItem(migratedManagerKey, JSON.stringify(legacy)); } catch {}
+    if (localValue(managerSessionKey) !== null) {
+      clearMigratedManager();
+      const current = persistedManager();
+      return live(current) ? current : null;
+    }
+    return legacy;
+  }
+
+  staffSession = parseSession(localValue(staffSessionKey), 'staff');
+  managerSession = restoreManager();
+
   function staffAccess(session) {
     staffSession = session;
     try {
@@ -51,20 +113,45 @@
       else localStorage.removeItem(staffSessionKey);
     } catch {}
   }
-  const activeManager = () => live(managerSession) && managerSession.role === 'manager';
-  function managerAccess(session) {
+
+  const activeManager = () => live(managerSession);
+  function showManagerSession(session) {
+    if (managerSession?.token === session?.token) return false;
     managerSession = session;
-    try {
-      if (session) sessionStorage.setItem(managerSessionKey, JSON.stringify(session));
-      else sessionStorage.removeItem(managerSessionKey);
-    } catch {}
     if (!session) {
       historyPanel.open = false;
       historyPanel.hidden = dailyRecords.hidden = true;
       resetHistory();
     }
     onManager();
+    return true;
   }
+
+  function forgetManager(session) {
+    if (managerSession !== session) return;
+    const stored = persistedManager();
+    if (live(stored) && stored.token !== session.token) {
+      showManagerSession(stored);
+      return;
+    }
+    writeManager(null);
+    showManagerSession(null);
+  }
+
+  window.addEventListener('storage', event => {
+    if (event.storageArea && event.storageArea !== localStorage) return;
+    let changed = false;
+    if ([managerSessionKey, migratedManagerKey, null].includes(event.key)) {
+      const stored = persistedManager();
+      changed = showManagerSession(live(stored) ? stored : null);
+    }
+    if (event.key === staffSessionKey || event.key === null) {
+      const stored = parseSession(localValue(staffSessionKey), 'staff');
+      changed = changed || staffSession?.token !== stored?.token;
+      staffSession = stored;
+    }
+    if (changed) void refresh();
+  });
   const loginErrors = {401:'login',403:'forbidden',429:'locked'};
   async function sessionLogin(form) {
     const response = await fetch(api + '/session', {method:'POST',body:form});
@@ -87,13 +174,15 @@
     onManagerChanged(callback) { onManager = callback; },
     async managerLogin(username,password) {
       if (username.trim().toLowerCase() !== 'meet01') throw new Error('login');
-      const result = await sessionLogin(new URLSearchParams({username,password}));
-      if (result.role !== 'manager') throw new Error('login');
-      managerAccess(result);
+      const session = signedSession(await sessionLogin(new URLSearchParams({username,password})), 'manager');
+      if (!live(session)) throw new Error('login');
+      writeManager(session);
+      showManagerSession(session);
       await refresh();
     },
     async managerLogout() {
-      managerAccess(null);
+      writeManager(null);
+      showManagerSession(null);
       await refresh();
     },
     async saveReservation(reservation) {
@@ -105,7 +194,7 @@
       });
       if (response.status === 401) {
         if (managerSession === session) {
-          managerAccess(null);
+          forgetManager(session);
           void refresh();
         }
         throw new Error('session');
@@ -121,9 +210,9 @@
     const button = event.submitter;
     button.disabled = true;
     try {
-      const result = await sessionLogin(new URLSearchParams(new FormData(login)));
-      if (result.role !== 'staff') throw new Error('login');
-      staffAccess(result);
+      const session = signedSession(await sessionLogin(new URLSearchParams(new FormData(login))), 'staff');
+      if (!live(session)) throw new Error('login');
+      staffAccess(session);
       login.elements.password.value = '';
       feedback('员工已登录 / Staf masuk');
       await refresh();
@@ -240,15 +329,21 @@
     if (error) node.focus();
   }
 
-  async function request(path = '', options) {
+  async function request(path = '', options, retryBoard = true) {
     const session = activeManager() ? managerSession : live(staffSession) ? staffSession : null;
     if (!session) throw new Error('session');
     const headers = new Headers(options?.headers);
     headers.set('Authorization', 'Bearer ' + session.token);
     const response = await fetch(api + '/rooms' + path, {...options, headers});
     if (response.status === 401) {
-      if (session === staffSession) staffAccess(null);
-      if (session === managerSession) managerAccess(null);
+      if (session.role === 'manager') {
+        forgetManager(session);
+        if (!path && !options?.method && retryBoard) return request(path, options, false);
+      } else if (session === staffSession) {
+        const stored = parseSession(localValue(staffSessionKey), 'staff');
+        if (live(stored) && stored.token !== session.token) staffSession = stored;
+        else staffAccess(null);
+      }
       throw new Error('session');
     }
     if (response.ok && options?.photo) return response.blob();
@@ -879,8 +974,14 @@
 
   function tick() {
     if (managerSession && !activeManager()) {
-      managerAccess(null);
+      forgetManager(managerSession);
       void refresh();
+    }
+    if (staffSession && !live(staffSession)) {
+      const stored = parseSession(localValue(staffSessionKey), 'staff');
+      if (live(stored) && stored.token !== staffSession.token) staffSession = stored;
+      else staffAccess(null);
+      if (!activeManager()) void refresh();
     }
     const local = Date.now(), now = local + nowOffset;
     if (pendingPhoto && !isCurrentDay(now) && !saving) closePhoto();
