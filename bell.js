@@ -38,9 +38,11 @@
   let audio, lastAlarm = 0, wakeLock, wakePending = false, alarmRoom = 0;
   const api = document.documentElement.dataset.bellApi || 'https://judian-kitchen-soc.zanypoppy33.chatgpt.site/bell';
   const staffSessionKey = 'meet-room-bell-staff';
+  const managerSessionKey = 'meet-room-bell-manager';
   const login = $('bell-login'), tools = $('bell-tools'), photoURLs = new Set();
-  let staffSession, managerSession, managerUpstream = '', exchange = null, bookings = {}, onSelect = () => {};
+  let staffSession, managerSession, bookings = {}, onSelect = () => {}, onManager = () => {};
   try { staffSession = JSON.parse(localStorage.getItem(staffSessionKey)); } catch {}
+  try { managerSession = JSON.parse(sessionStorage.getItem(managerSessionKey)); } catch {}
   const live = session => session && session.expires * 1000 - Date.now() > 5000;
   function staffAccess(session) {
     staffSession = session;
@@ -49,18 +51,25 @@
       else localStorage.removeItem(staffSessionKey);
     } catch {}
   }
-  async function exchangeManager() {
-    if (live(managerSession) || !managerUpstream) return;
-    if (exchange) return exchange;
-    const upstream = managerUpstream;
-    exchange = fetch(api + '/session', {method:'POST', headers:{Authorization:'Bearer ' + upstream}})
-      .then(async response => {
-        if (upstream !== managerUpstream) return;
-        if (response.ok) managerSession = await response.json();
-        else if (response.status === 403) managerUpstream = '';
-      }).catch(() => {}).finally(() => { exchange = null; });
-    await exchange;
-    if (managerUpstream && managerUpstream !== upstream) await exchangeManager();
+  const activeManager = () => live(managerSession) && managerSession.role === 'manager';
+  function managerAccess(session) {
+    managerSession = session;
+    try {
+      if (session) sessionStorage.setItem(managerSessionKey, JSON.stringify(session));
+      else sessionStorage.removeItem(managerSessionKey);
+    } catch {}
+    if (!session) {
+      historyPanel.open = false;
+      historyPanel.hidden = dailyRecords.hidden = true;
+      resetHistory();
+    }
+    onManager();
+  }
+  const loginErrors = {401:'login',403:'forbidden',429:'locked'};
+  async function sessionLogin(form) {
+    const response = await fetch(api + '/session', {method:'POST',body:form});
+    if (!response.ok) throw new Error(loginErrors[response.status] || 'unavailable');
+    return response.json();
   }
   window.meetBell = {
     selectedRoom: () => selected,
@@ -70,11 +79,37 @@
       bookings = rows;
       renderRooms();
     },
-    managerToken(token = '') {
-      if (managerUpstream === token) return;
-      managerUpstream = token;
-      if (!token) managerSession = null;
-      refresh();
+    managerState() { return {active:Boolean(activeManager()),canBook:Boolean(activeManager() && managerSession.canBook)}; },
+    onManagerChanged(callback) { onManager = callback; },
+    async managerLogin(username,password) {
+      if (username.trim().toLowerCase() !== 'meet01') throw new Error('login');
+      const result = await sessionLogin(new URLSearchParams({username,password}));
+      if (result.role !== 'manager') throw new Error('login');
+      managerAccess(result);
+      await refresh();
+    },
+    async managerLogout() {
+      managerAccess(null);
+      await refresh();
+    },
+    async saveReservation(reservation) {
+      if (!activeManager()) throw new Error('session');
+      const session = managerSession;
+      const response = await fetch(api + '/reservations',{
+        method:'POST',headers:{Authorization:'Bearer ' + session.token,'Content-Type':'application/json'},
+        body:JSON.stringify(reservation),
+      });
+      if (response.status === 401) {
+        if (managerSession === session) {
+          managerAccess(null);
+          void refresh();
+        }
+        throw new Error('session');
+      }
+      if (!response.ok) {
+        const result = await response.json().catch(() => ({}));
+        throw new Error(result.error || 'unavailable');
+      }
     },
   };
   login.addEventListener('submit', async event => {
@@ -82,11 +117,9 @@
     const button = event.submitter;
     button.disabled = true;
     try {
-      const response = await fetch(api + '/session', {method:'POST', body:new URLSearchParams(new FormData(login))});
-      if (response.status === 429) throw new Error('locked');
-      if (response.status === 401) throw new Error('login');
-      if (!response.ok) throw new Error('unavailable');
-      staffAccess(await response.json());
+      const result = await sessionLogin(new URLSearchParams(new FormData(login)));
+      if (result.role !== 'staff') throw new Error('login');
+      staffAccess(result);
       login.elements.password.value = '';
       feedback('员工已登录 / Staf masuk');
       await refresh();
@@ -204,15 +237,14 @@
   }
 
   async function request(path = '', options) {
-    await exchangeManager();
-    const session = live(managerSession) ? managerSession : live(staffSession) ? staffSession : null;
+    const session = activeManager() ? managerSession : live(staffSession) ? staffSession : null;
     if (!session) throw new Error('session');
     const headers = new Headers(options?.headers);
     headers.set('Authorization', 'Bearer ' + session.token);
     const response = await fetch(api + '/rooms' + path, {...options, headers});
     if (response.status === 401) {
       if (session === staffSession) staffAccess(null);
-      if (session === managerSession) managerSession = null;
+      if (session === managerSession) managerAccess(null);
       throw new Error('session');
     }
     if (response.ok && options?.photo) return response.blob();
@@ -833,6 +865,10 @@
   }
 
   function tick() {
+    if (managerSession && !activeManager()) {
+      managerAccess(null);
+      void refresh();
+    }
     const local = Date.now(), now = local + nowOffset;
     if (pendingPhoto && !isCurrentDay(now) && !saving) closePhoto();
     renderRooms();
