@@ -41,7 +41,9 @@
 #room-detail button.light, #bell-tools button.light { background: #fff; color: #1e513c; }
 #room-detail button:disabled, #bell-login button:disabled { opacity: .58; cursor: wait; }
 #room-grid small, #room-detail small, #room-manager small, .room-tools small { display: block; font-weight: 500; }
-#room-grid .bell-reservation { font-weight: 750; margin: .18rem .1rem 0; }
+#room-grid .bell-reservation { font-weight: 750; margin: .18rem .1rem 0; max-width: 100%; overflow-wrap: anywhere; }
+.bell-reservation span { display: block; }
+.bell-reservation .bell-guest-count { font-size: .82rem; line-height: 1.25; }
 .room-tile[data-tone="free"] .bell-reservation { color: #a91828; }
 .room-tile[data-tone="reserved"], .booking-room.reserved { color: #fff; background: #1744aa; border-color: #1744aa; }
 .booking-room.reserved .room-state { color: #fff; }
@@ -52,6 +54,10 @@
 #room-detail, #room-manager { margin-bottom: 1.15rem; }
 .bell-booking-detail { display: block; }
 .bell-booking-detail .booking-card { max-width: 24rem; }
+.booking-guests { display: flex; flex-wrap: wrap; align-items: end; gap: .4rem .55rem; }
+.booking-guests label { flex: 1 1 10rem; min-width: 0; }
+.booking-guests input { min-height: 2.75rem; font-size: 1rem; }
+.booking-guests .btn { min-height: 2.75rem; width: fit-content; max-width: 100%; font-size: .82rem; padding: .4rem .65rem; }
 #legacy-room-records { margin: 1.15rem 0; }
 .booking-admin { margin-top: .85rem; }
 .room-workbar { position: sticky; top: 0; z-index: 5; padding: .45rem 0 .65rem; background: var(--cream); }

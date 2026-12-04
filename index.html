@@ -18,7 +18,7 @@
     @media(max-width:720px){.booking-rooms{grid-template-columns:repeat(3,minmax(0,1fr))}.manager-auth{grid-template-columns:1fr 1fr}.manager-auth .btn{width:100%}.booking-heading{flex-direction:column;gap:5px}}.shell{padding:22px 16px 40px}.top{align-items:flex-start}.top-right{font-size:11px}.top-right .live-dot{font-size:13px}.intro{align-items:flex-start;flex-direction:column}.stats{grid-template-columns:repeat(2,1fr);gap:8px}.stat{padding:12px}.stat strong{font-size:21px}.composer{grid-template-columns:1fr}.composer .btn{width:100%}.cards{grid-template-columns:1fr}.timer{font-size:29px}.history-item{flex-direction:column;gap:4px}}
     .booking-date{display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px;margin:0 0 14px;font-size:13px;font-weight:650}.booking-date input{min-height:44px;width:auto;max-width:100%;font:inherit}
   </style>
-  <link rel="stylesheet" href="./bell.css?v=20261204">
+  <link rel="stylesheet" href="./bell.css?v=20261204-guests">
   <link rel="manifest" href="./manifest.webmanifest">
 </head>
 <body>
@@ -124,7 +124,7 @@
   </main>
   <div class="toast" id="toast" role="status"></div>
   <script src="./supabase.js"></script>
-  <script src="./bell.js?v=20261204-manager"></script>
+  <script src="./bell.js?v=20261204-guests"></script>
   <script>
     (()=>{
       const KEY='meet-room-service-v1', STARTS_KEY='meet-room-start-log-v1', LIMIT=30*60*1000, HISTORY_DAYS=3;
@@ -195,7 +195,8 @@
       const bookingDateFormat=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Dili',year:'numeric',month:'2-digit',day:'2-digit'});
       const bookingToday=()=>bookingDateFormat.format(new Date());
       let today=bookingToday(),selectedDate=today;
-      let client=null,bookings={},channel=null,channelDate='',busy=new Set(),arrivalColumnAvailable=true;
+      let client=null,bookings={},channel=null,channelDate='',busy=new Set(),renderedCard='';
+      let arrivalColumnAvailable=true,guestColumnAvailable=false;
       let bookingRequest=0,bookingsReady=false,bookingsFailed=false;
       let selectedRoom = window.meetBell.selectedRoom();
       window.meetBell.onRoomSelected(room => { selectedRoom=room; render(); });
@@ -207,12 +208,22 @@
         const booked=ROOM_IDS.filter(room=>bookings[room]?.is_reserved===true);
         countEl.textContent=bookingsReady?`已预定 ${booked.length} 间 / Dipesan ${booked.length}`:bookingsFailed?'读取失败 / Gagal memuat':'读取中… / Memuat…';
         window.meetBell.bookingState(selectedDate === today && bookingsReady ? bookings : {});
-        roomsEl.innerHTML=selectedRoom ? [selectedRoom].map(room=>{
+        const card=selectedRoom ? [selectedRoom].map(room=>{
           const row=bookings[room]||{},reserved=bookingsReady&&row.is_reserved===true,saving=busy.has(selectedDate+':'+room),time=/^\d{2}:\d{2}/.exec(row.arrival_time || '')?.[0] || '';
           const arrival=reserved?(manager.canBook?(arrivalColumnAvailable?`<label class="booking-arrival">到场时间 / Jam tiba<input type="time" data-arrival-time="${room}" value="${time}" aria-label="包厢 ${room} 预定到场时间" ${saving?'disabled':''}></label>`:`<div class="booking-arrival"><span>到场时间 / Jam tiba</span><span class="arrival-missing">请先添加到场时间字段</span></div>`):`<div class="booking-arrival"><span>到场时间 / Jam tiba</span><strong>${arrivalColumnAvailable?(time||'待填写 / Belum diisi'):'待配置'}</strong></div>`):'';
+          const guests=reserved?(manager.canBook&&guestColumnAvailable
+            ? `<form class="booking-guests" data-guest-form="${room}">
+                <label class="booking-arrival">到店人数（选填） / Jumlah tamu (opsional)
+                  <input type="number" name="guestCount" inputmode="numeric" min="1" step="1" max="2147483647"
+                    value="${row.guest_count??''}" placeholder="人数待确认 / Menyusul" ${saving?'disabled':''}>
+                </label>
+                <button type="submit" class="btn btn-primary" ${saving?'disabled':''}>保存人数 / Simpan jumlah</button>
+              </form>`
+            : `<div class="booking-arrival"><span>到店人数 / Jumlah tamu</span><strong>${window.meetBell.bookingGuestLabel(row.guest_count)}</strong></div>`):'';
           const state=saving?'保存中…':!bookingsReady?'—':reserved?'已预定 / Dipesan':'未预定 / Tersedia';
-          return `<div class="booking-card ${reserved?'reserved':''}"><button type="button" class="booking-room ${reserved?'reserved':''}" data-book-room="${room}" aria-pressed="${reserved}" ${!manager.canBook||saving||!bookingsReady?'disabled':''}><span class="room-number">${room}</span><span class="room-state">${state}</span></button>${arrival}</div>`;
+          return `<div class="booking-card ${reserved?'reserved':''}"><button type="button" class="booking-room ${reserved?'reserved':''}" data-book-room="${room}" aria-pressed="${reserved}" ${!manager.canBook||saving||!bookingsReady?'disabled':''}><span class="room-number">${room}</span><span class="room-state">${state}</span></button>${arrival}${guests}</div>`;
         }).join('') : '<p>点顶部房号查看预订 / Ketuk nomor ruang untuk melihat reservasi.</p>';
+        if(renderedCard!==card){roomsEl.innerHTML=card;renderedCard=card;}
         const form=$('managerAuthForm'),managerSession=$('managerSession');
         form.hidden=manager.active;managerSession.hidden=!manager.active;
         $('managerSessionLabel').textContent=manager.canBook?'已登录 meet01 / Masuk sebagai meet01'
@@ -222,17 +233,27 @@
         if(rollBookingDate())return;
         if(!client){err('共享同步暂不可用，请检查网络 / Sinkronisasi belum tersedia. Periksa koneksi internet.');return}
         const date=selectedDate,request=++bookingRequest;
-        let result=await client.from('meet_room_reservations').select('room,is_reserved,arrival_time').eq('reservation_date',date);
-        const hasArrival=!(result.error&&(/arrival_time/i.test(result.error.message)||result.error.code==='PGRST204'||result.error.code==='42703'));
-        if(!hasArrival){
-          result=await client.from('meet_room_reservations').select('room,is_reserved').eq('reservation_date',date);
+        let optionalFields=['arrival_time','guest_count'],result;
+        while(true){
+          result=await client.from('meet_room_reservations').select(['room','is_reserved',...optionalFields].join(',')).eq('reservation_date',date);
+          if(rollBookingDate()||request!==bookingRequest||date!==selectedDate)return;
+          const missing=['PGRST204','42703'].includes(result.error?.code)
+            ? optionalFields.find(field=>result.error.message?.includes(field)) : null;
+          if(!missing)break;
+          optionalFields=optionalFields.filter(field=>field!==missing);
         }
-        if(rollBookingDate()||request!==bookingRequest||date!==selectedDate)return;
         if(result.error){bookingsReady=false;bookingsFailed=true;render();err('读取预定失败：'+result.error.message);return}
-        arrivalColumnAvailable=hasArrival;bookingsReady=true;bookingsFailed=false;
-        bookings={};for(const row of result.data||[])bookings[row.room]={is_reserved:row.is_reserved===true,arrival_time:row.arrival_time||null};
+        arrivalColumnAvailable=optionalFields.includes('arrival_time');guestColumnAvailable=optionalFields.includes('guest_count');
+        bookingsReady=true;bookingsFailed=false;
+        bookings={};
+        for(const row of result.data||[]){
+          bookings[row.room]={
+            is_reserved:row.is_reserved===true,arrival_time:row.arrival_time||null,
+            guest_count:Number.isInteger(row.guest_count)&&row.guest_count>0?row.guest_count:null,
+          };
+        }
         render();
-        if(!arrivalColumnAvailable)err('预定同步正常；请在 Supabase SQL Editor 添加 arrival_time 字段后启用到场时间。 / Status tersinkron. Tambahkan kolom arrival_time di SQL Editor.');
+        if(!arrivalColumnAvailable)err('预定同步正常；到场时间字段尚未启用。 / Reservasi tersinkron; kolom jam tiba belum tersedia.');
       }
       function subscribe(){
         const date=selectedDate;if(channel&&channelDate===date)return;
@@ -257,13 +278,13 @@
         reservation_unavailable:'预订写入暂不可用 / Perubahan reservasi belum tersedia',
         unavailable:'服务暂不可用，请稍后重试 / Layanan belum tersedia. Coba lagi nanti.',
       };
-      async function saveReservation(room,action,time){
+      async function saveReservation(room,action,fields={}){
         if(rollBookingDate())return;
         const date=selectedDate,key=date+':'+room;
         if(!window.meetBell.managerState().canBook||!bookingsReady||busy.has(key))return;
         busy.add(key);render();
         let failure;
-        try{await window.meetBell.saveReservation({day:date,room,action,time});}
+        try{await window.meetBell.saveReservation({day:date,room,action,...fields});}
         catch(error){failure=managerErrors[error.message]||managerErrors.unavailable;}
         finally{busy.delete(key);}
         if(date!==selectedDate)return;
@@ -275,8 +296,22 @@
       }
       function saveArrivalTime(room,value){
         if(arrivalColumnAvailable&&bookings[room]?.is_reserved===true){
-          return saveReservation(room,'time',value||null);
+          return saveReservation(room,'time',{time:value||null});
         }
+      }
+      function saveGuestCount(event){
+        const form=event.target.closest('[data-guest-form]');
+        if(!form)return;
+        event.preventDefault();
+        const room=form.dataset.guestForm;
+        if(!guestColumnAvailable||bookings[room]?.is_reserved!==true)return;
+        const input=form.querySelector('[name="guestCount"]'),value=input.value.trim();
+        const guests=value?Number(value):null;
+        if(input.validity.badInput||(value&&(!/^\d+$/.test(value)||!Number.isInteger(guests)||guests<1||guests>2147483647))){
+          err('到店人数须填正整数，未知可留空。 / Isi jumlah tamu dengan bilangan bulat positif atau kosongkan.');
+          input.focus();return;
+        }
+        return saveReservation(room,'guests',{guests});
       }
       async function signIn(e){
         e.preventDefault();
@@ -318,6 +353,7 @@
         client=window.supabase.createClient(SUPABASE_URL,SUPABASE_PUBLISHABLE_KEY,{auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false}});
         subscribe();loadBookings();
         roomsEl.addEventListener('click',e=>{const b=e.target.closest('[data-book-room]');if(b)toggleRoom(b.dataset.bookRoom)});
+        roomsEl.addEventListener('submit',saveGuestCount);
         roomsEl.addEventListener('change',e=>{const input=e.target.closest('[data-arrival-time]');if(input)saveArrivalTime(input.dataset.arrivalTime,input.value)});
         document.addEventListener('visibilitychange',()=>{if(!document.hidden)loadBookings()});
         window.addEventListener('focus',loadBookings);

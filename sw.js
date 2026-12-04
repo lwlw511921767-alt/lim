@@ -1,5 +1,5 @@
-const CACHE = 'meet-room-bell-20261204-manager';
-const ASSETS = ['./', './index.html', './bell.js?v=20261204-manager', './bell.css?v=20261204', './manifest.webmanifest', './icon.svg', './supabase.js'];
+const CACHE = 'meet-room-bell-20261204-guests';
+const ASSETS = ['./', './index.html', './bell.js?v=20261204-guests', './bell.css?v=20261204-guests', './manifest.webmanifest', './icon.svg', './supabase.js'];
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(ASSETS)).then(() => self.skipWaiting()));
 });

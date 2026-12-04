@@ -71,7 +71,11 @@
     if (!response.ok) throw new Error(loginErrors[response.status] || 'unavailable');
     return response.json();
   }
+  function bookingGuestLabel(count) {
+    return Number.isInteger(count) && count > 0 ? count + ' 位 / ' + count + ' orang' : '人数待确认 / Menyusul';
+  }
   window.meetBell = {
+    bookingGuestLabel,
     selectedRoom: () => selected,
     onRoomSelected(callback) { onSelect = callback; },
     bookingState(rows) {
@@ -320,11 +324,16 @@
         tile.hidden = !matchesTasks(status, roomFilter);
         const reservation = bookings[room];
         const reservationTime = /^\d{2}:\d{2}/.exec(reservation?.arrival_time || '')?.[0] || '';
-        const reserved = state === 'free' && reservation?.is_reserved;
+        const hasBooking = reservation?.is_reserved === true;
+        const reserved = state === 'free' && hasBooking;
         tile.dataset.tone = reserved ? 'reserved' : state === 'changed' ? 'service' : state;
-        tile.children[3].textContent = reservation?.is_reserved
+        const reservationLabel = tile.children[3];
+        const [timeLabel, guestLabel] = reservationLabel.children;
+        timeLabel.textContent = hasBooking
           ? (reserved ? reservationTime : '已预订 / Dipesan' + (reservationTime ? ' · ' + reservationTime : '')) : '';
-        tile.children[3].hidden = !tile.children[3].textContent;
+        timeLabel.hidden = !timeLabel.textContent;
+        guestLabel.textContent = hasBooking ? bookingGuestLabel(reservation.guest_count) : '';
+        reservationLabel.hidden = !hasBooking;
         tile.children[4].textContent = age;
         tile.children[4].hidden = !age;
         tile.setAttribute('aria-pressed', String(selected === room));
@@ -479,6 +488,10 @@
     id.lang = 'id';
     const reservation = element('small');
     reservation.className = 'bell-reservation';
+    const guests = element('span');
+    guests.className = 'bell-guest-count';
+    reservation.append(element('span'), guests);
+    reservation.hidden = true;
     const age = element('small');
     age.className = 'room-age';
     tile.append(element('strong', room), element('span'), id, reservation, age);
