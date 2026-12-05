@@ -124,7 +124,7 @@
   </main>
   <div class="toast" id="toast" role="status"></div>
   <script src="./supabase.js"></script>
-  <script src="./bell.js?v=20261204-monthly"></script>
+  <script src="./bell.js?v=20261205-departure"></script>
   <script>
     (()=>{
       const KEY='meet-room-service-v1', STARTS_KEY='meet-room-start-log-v1', LIMIT=30*60*1000, HISTORY_DAYS=3;
@@ -201,15 +201,18 @@
       let selectedRoom = window.meetBell.selectedRoom();
       window.meetBell.onRoomSelected(room => { selectedRoom=room; render(); });
       window.meetBell.onManagerChanged(render);
+      window.meetBell.onBookingStatusChanged(render);
       const cn=message=>{status.textContent=message;status.classList.remove('error')};
     const err=message=>{status.textContent=message;status.classList.add('error')};
       function render(){
         const manager=window.meetBell.managerState();
-        const booked=ROOM_IDS.filter(room=>bookings[room]?.is_reserved===true);
+        const completed=room=>window.meetBell.bookingCompleted(room,bookings[room],selectedDate);
+        const booked=ROOM_IDS.filter(room=>bookings[room]?.is_reserved===true&&!completed(room));
         countEl.textContent=bookingsReady?`已预定 ${booked.length} 间 / Dipesan ${booked.length}`:bookingsFailed?'读取失败 / Gagal memuat':'读取中… / Memuat…';
         window.meetBell.bookingState(selectedDate === today && bookingsReady ? bookings : {});
         const card=selectedRoom ? [selectedRoom].map(room=>{
-          const row=bookings[room]||{},reserved=bookingsReady&&row.is_reserved===true,saving=busy.has(selectedDate+':'+room),time=/^\d{2}:\d{2}/.exec(row.arrival_time || '')?.[0] || '';
+          const row=bookings[room]||{},finished=completed(room),reserved=bookingsReady&&row.is_reserved===true&&!finished;
+          const saving=busy.has(selectedDate+':'+room),time=/^\d{2}:\d{2}/.exec(row.arrival_time || '')?.[0] || '';
           const arrival=reserved?(manager.canBook?(arrivalColumnAvailable?`<label class="booking-arrival">到场时间 / Jam tiba<input type="time" data-arrival-time="${room}" value="${time}" aria-label="包厢 ${room} 预定到场时间" ${saving?'disabled':''}></label>`:`<div class="booking-arrival"><span>到场时间 / Jam tiba</span><span class="arrival-missing">请先添加到场时间字段</span></div>`):`<div class="booking-arrival"><span>到场时间 / Jam tiba</span><strong>${arrivalColumnAvailable?(time||'待填写 / Belum diisi'):'待配置'}</strong></div>`):'';
           const guests=reserved?(manager.canBook&&guestColumnAvailable
             ? `<form class="booking-guests" data-guest-form="${room}">
@@ -220,7 +223,8 @@
                 <button type="submit" class="btn btn-primary" ${saving?'disabled':''}>保存人数 / Simpan jumlah</button>
               </form>`
             : `<div class="booking-arrival"><span>到店人数 / Jumlah tamu</span><strong>${window.meetBell.bookingGuestLabel(row.guest_count)}</strong></div>`):'';
-          const state=saving?'保存中…':!bookingsReady?'—':reserved?'已预定 / Dipesan':'未预定 / Tersedia';
+          const state=saving?'保存中…':!bookingsReady?'—':reserved?'已预定 / Dipesan'
+            :finished?(manager.canBook?'清除已完成预订 / Hapus reservasi selesai':'已离场 / Tamu sudah pergi'):'未预定 / Tersedia';
           return `<div class="booking-card ${reserved?'reserved':''}"><button type="button" class="booking-room ${reserved?'reserved':''}" data-book-room="${room}" aria-pressed="${reserved}" ${!manager.canBook||saving||!bookingsReady?'disabled':''}><span class="room-number">${room}</span><span class="room-state">${state}</span></button>${arrival}${guests}</div>`;
         }).join('') : '<p>点顶部房号查看预订 / Ketuk nomor ruang untuk melihat reservasi.</p>';
         if(renderedCard!==card){roomsEl.innerHTML=card;renderedCard=card;}
@@ -233,7 +237,7 @@
         if(rollBookingDate())return;
         if(!client){err('共享同步暂不可用，请检查网络 / Sinkronisasi belum tersedia. Periksa koneksi internet.');return}
         const date=selectedDate,request=++bookingRequest;
-        let optionalFields=['arrival_time','guest_count'],result;
+        let optionalFields=['arrival_time','guest_count','updated_at'],result;
         while(true){
           result=await client.from('meet_room_reservations').select(['room','is_reserved',...optionalFields].join(',')).eq('reservation_date',date);
           if(rollBookingDate()||request!==bookingRequest||date!==selectedDate)return;
@@ -248,7 +252,7 @@
         bookings={};
         for(const row of result.data||[]){
           bookings[row.room]={
-            is_reserved:row.is_reserved===true,arrival_time:row.arrival_time||null,
+            is_reserved:row.is_reserved===true,arrival_time:row.arrival_time||null,updated_at:row.updated_at||null,
             guest_count:Number.isInteger(row.guest_count)&&row.guest_count>0?row.guest_count:null,
           };
         }

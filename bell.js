@@ -42,6 +42,7 @@
   const migratedManagerKey = 'meet-room-bell-manager-migrated';
   const login = $('bell-login'), tools = $('bell-tools'), photoURLs = new Set();
   let staffSession, managerSession, bookings = {}, onSelect = () => {}, onManager = () => {};
+  let completedBookingsKey = '', onBookingStatus = () => {};
   const live = session => Boolean(session && session.expires * 1000 - Date.now() > 5000);
 
   function signedSession(value, role) {
@@ -165,6 +166,11 @@
     bookingGuestLabel,
     selectedRoom: () => selected,
     onRoomSelected(callback) { onSelect = callback; },
+    onBookingStatusChanged(callback) { onBookingStatus = callback; },
+    bookingCompleted(room, reservation, day) {
+      return loaded && day === workDay && isCurrentDay() &&
+        completedBooking(todaysVisits(), room, reservation, day);
+    },
     bookingState(rows) {
       if (JSON.stringify(bookings) === JSON.stringify(rows)) return;
       bookings = rows;
@@ -360,6 +366,18 @@
     return isCurrentDay(now) ? visits.filter(visit => visit.day === workDay) : [];
   }
 
+  function completedBooking(workingVisits, room, reservation, day) {
+    if (reservation?.is_reserved !== true) return false;
+    const registeredAt = Date.parse(reservation.updated_at);
+    if (!Number.isFinite(registeredAt)) return false;
+    const arrival = /^(\d{2}:\d{2})/.exec(reservation.arrival_time || '')?.[1];
+    const arrivalAt = arrival ? Date.parse(day + 'T' + arrival + ':00+09:00') : registeredAt;
+    const earliestDeparture = Math.max(registeredAt, arrivalAt);
+    return workingVisits.some(visit => visit.room === room && visit.day === day &&
+      Number.isFinite(visit.photoAt) && Number.isFinite(visit.departedAt) &&
+      visit.departedAt >= earliestDeparture);
+  }
+
   function describeState(room, workingVisits = todaysVisits(), now = Date.now() + nowOffset) {
     const current = workingVisits.find(v => v.room === room && v.departedAt === null);
     const photos = workingVisits.filter(v => v.room === room && v.departedAt !== null && v.photoAt === null);
@@ -403,7 +421,10 @@
       const tasks = describeState(room, workingVisits, now);
       return {room, ...tasks, age:taskAge(tasks, now)};
     });
-    const nextGrid = JSON.stringify([selected, roomFilter, available, bookings, states.map(({state,plates,photos,age}) => [state,Boolean(plates),photos.length,age])]);
+    const completed = rooms.filter(room => completedBooking(workingVisits, room, bookings[room], workDay));
+    const completionKey = completed.join(',');
+    const nextGrid = JSON.stringify([selected, roomFilter, available, bookings, completionKey,
+      states.map(({state,plates,photos,age}) => [state,Boolean(plates),photos.length,age])]);
     if (gridKey !== nextGrid) {
       gridKey = nextGrid;
       for (const filter of ['plates','photo']) {
@@ -419,7 +440,7 @@
         tile.hidden = !matchesTasks(status, roomFilter);
         const reservation = bookings[room];
         const reservationTime = /^\d{2}:\d{2}/.exec(reservation?.arrival_time || '')?.[0] || '';
-        const hasBooking = reservation?.is_reserved === true;
+        const hasBooking = reservation?.is_reserved === true && !completed.includes(room);
         const reserved = state === 'free' && hasBooking;
         tile.dataset.tone = reserved ? 'reserved' : state === 'changed' ? 'service' : state;
         const reservationLabel = tile.children[3];
@@ -437,6 +458,10 @@
       }
     }
 
+    if (completedBookingsKey !== completionKey) {
+      completedBookingsKey = completionKey;
+      onBookingStatus();
+    }
     const detail = $('room-detail');
     detail.hidden = !selected;
     if (!selected) return;
