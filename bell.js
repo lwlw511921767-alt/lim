@@ -4,6 +4,7 @@
   const $ = id => document.getElementById(id);
   const rooms = ['111', '333', '666', '777', '888', '999'];
   const tables = ['1', '2', '3', '5', '6', '7', '8'];
+  const tableLabel = number => 'no' + number;
   const floorPicker = $('floor-picker'), floorWork = $('floor-work'), tableGrid = $('table-grid');
   const downstairsPath = '/downstairs';
   let floor = '', photoTable = '', tableVisits = [], tableDay = '', tableReady = false, tableRequest = 0;
@@ -716,7 +717,7 @@
     tile.disabled = true;
     const translation = element('small');
     translation.lang = 'id';
-    tile.append(element('strong', table + '号桌'), element('span'), translation);
+    tile.append(element('strong', tableLabel(table)), element('span'), translation);
     tableGrid.append(tile);
   }
   tableGrid.addEventListener('click', event => {
@@ -761,7 +762,7 @@
     photoTable = downstairs ? room : '';
     photoPanel.hidden = false;
     $('room-photo-title').textContent = downstairs
-      ? `楼下 ${room}号桌 · 离场拍照 / Foto meja ${room} · Lantai bawah`
+      ? `楼下 ${tableLabel(room)} · 离场拍照 / Foto meja ${tableLabel(room)} · Lantai bawah`
       : `包厢 ${room} · 离场拍照 / Foto meja VIP ${room}`;
     openCamera();
     photoPanel.scrollIntoView({block:'start'});
@@ -925,7 +926,7 @@
       });
       closePhoto();
       feedback(table
-        ? `楼下 ${table}号桌照片已同步，可以清台。 / Foto meja ${table} tersinkron. Meja boleh dibersihkan.`
+        ? `楼下 ${tableLabel(table)} 照片已同步，可以清台。 / Foto meja ${tableLabel(table)} tersinkron. Meja boleh dibersihkan.`
         : `包厢 ${room} 照片已同步，可以清台。 / Foto VIP ${room} tersinkron. Meja boleh dibersihkan.`);
     } catch (error) {
       feedback(errors[error.message] || errors.unavailable, true);
@@ -946,7 +947,7 @@
     item.className = 'room-audit-item';
     const heading = element('div');
     heading.className = 'room-audit-heading';
-    const title = downstairs ? `楼下 ${visit.room}号桌 / Meja ${visit.room}` : 'VIP ' + visit.room;
+    const title = downstairs ? `楼下 ${tableLabel(visit.room)} / Meja ${tableLabel(visit.room)}` : 'VIP ' + visit.room;
     heading.append(element('h3', title));
     if (!downstairs) {
       const plate = visit.changedAt
