@@ -18,16 +18,21 @@
     @media(max-width:720px){.booking-rooms{grid-template-columns:repeat(3,minmax(0,1fr))}.manager-auth{grid-template-columns:1fr 1fr}.manager-auth .btn{width:100%}.booking-heading{flex-direction:column;gap:5px}}.shell{padding:22px 16px 40px}.top{align-items:flex-start}.top-right{font-size:11px}.top-right .live-dot{font-size:13px}.intro{align-items:flex-start;flex-direction:column}.stats{grid-template-columns:repeat(2,1fr);gap:8px}.stat{padding:12px}.stat strong{font-size:21px}.composer{grid-template-columns:1fr}.composer .btn{width:100%}.cards{grid-template-columns:1fr}.timer{font-size:29px}.history-item{flex-direction:column;gap:4px}}
     .booking-date{display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px;margin:0 0 14px;font-size:13px;font-weight:650}.booking-date input{min-height:44px;width:auto;max-width:100%;font:inherit}
   </style>
-  <link rel="stylesheet" href="./bell.css?v=20261204-guests">
+  <link rel="stylesheet" href="./bell.css?v=20261209-floors">
   <link rel="manifest" href="./manifest.webmanifest">
 </head>
 <body>
   <main class="shell">
     <header class="top">
       <div class="brand"><div class="mark">M</div><div><div class="eyebrow">MEET RESTAURANT</div><h1>包厢服务提醒<span class="id">Pengingat Layanan Ruang VIP</span></h1></div></div>
-      <div class="top-right"><span class="live-dot"></span><span>楼上服务台 <span class="id-inline">/ Meja layanan lantai atas</span> · <span id="today"></span></span></div>
+      <div class="top-right"><span class="live-dot"></span><span id="today"></span></div>
     </header>
-    <div class="room-workbar">
+    <nav id="floor-picker" aria-label="选择楼层 / Pilih lantai">
+      <button type="button" data-floor="upstairs" aria-pressed="false">楼上包厢 <small lang="id">Ruang VIP · Lantai atas</small></button>
+      <button type="button" data-floor="downstairs" aria-pressed="false">楼下拍照 <small lang="id">Foto meja · Lantai bawah</small></button>
+    </nav>
+    <div id="floor-work" hidden>
+    <div class="room-workbar" data-floor-only="upstairs">
       <div id="room-filters" role="group" aria-label="筛选包厢待办 / Filter tugas ruang VIP">
         <button type="button" data-filter="all" aria-pressed="true">全部包厢 / Semua ruang</button>
         <button type="button" data-filter="plates" aria-pressed="false">待换碟 / Ganti piring <strong id="room-count-plates">—</strong></button>
@@ -36,7 +41,8 @@
       <nav id="room-grid" aria-label="选择包厢 / Pilih ruang VIP"></nav>
       <p id="room-filter-empty" hidden>这一类暂无待办。 / Belum ada tugas untuk filter ini.</p>
     </div>
-    <p id="room-connection" role="status">正在同步… / Menyinkronkan…</p>
+    <p id="room-connection" data-floor-only="upstairs" role="status">正在同步… / Menyinkronkan…</p>
+    <p id="table-connection" data-floor-only="downstairs" role="status">正在同步… / Menyinkronkan…</p>
 
     <form id="bell-login" class="room-tools" hidden>
       <label>员工账号 / Akun staf<input name="username" value="meet" autocomplete="username" required></label>
@@ -49,7 +55,7 @@
       </label>
       <button class="light" type="button" id="room-employee-add" aria-expanded="false" aria-controls="room-employee-form">新增员工 / Tambah staf</button>
       <button class="light" type="button" id="bell-logout">退出员工账号 / Keluar</button>
-      <button type="button" class="light" id="room-sound" aria-pressed="false">铃声未开启 / Bunyi belum aktif</button>
+      <button type="button" class="light" id="room-sound" data-floor-only="upstairs" aria-pressed="false">铃声未开启 / Bunyi belum aktif</button>
       <button type="button" class="light" id="room-daily-records" hidden>历史记录 / Riwayat layanan</button>
       <form class="room-tools" id="room-employee-form" hidden>
         <label>输入新员工姓名或工号 <small lang="id">Masukkan nama atau nomor staf</small>
@@ -60,10 +66,16 @@
       </form>
     </div>
     <p id="room-message" role="status" tabindex="-1"></p>
-    <section id="room-detail" aria-labelledby="room-heading" hidden>
+    <section id="table-board" aria-labelledby="table-heading" data-floor-only="downstairs">
+      <h2 id="table-heading">楼下光盘检查 <small lang="id">Pemeriksaan sisa makanan · Lantai bawah</small></h2>
+      <p>客人离场后、清台前，点桌号拍下桌面。<small lang="id">Ketuk nomor meja untuk mengambil foto setelah tamu pergi dan sebelum meja dibersihkan.</small></p>
+      <nav id="table-grid" aria-label="选桌拍照 / Pilih meja untuk foto"></nav>
+    </section>
+    <section id="room-detail" data-floor-only="upstairs" aria-labelledby="room-heading" hidden>
       <h2 id="room-heading" tabindex="-1"></h2>
       <div id="room-visits"></div>
-      <div id="room-photo-form" hidden>
+    </section>
+    <div id="room-photo-form" hidden>
         <form>
           <h3 id="room-photo-title"></h3>
           <p id="room-camera-status" role="status"></p>
@@ -77,10 +89,9 @@
             <button type="button" id="room-photo-cancel" class="light">取消 / Batal</button>
           </div>
         </form>
-      </div>
-    </section>
+    </div>
 
-    <details id="legacy-room-records" hidden><summary>本机旧记录 / Catatan lama perangkat ini</summary>
+    <details id="legacy-room-records" data-floor-only="upstairs" hidden><summary>本机旧记录 / Catatan lama perangkat ini</summary>
     <section class="intro"><div><h2>第一道菜上桌后开始计时<span class="id">Mulai menghitung setelah hidangan pertama tersaji</span></h2><p>30 分钟后提醒服务员进包厢更换餐碟 <span class="id-inline">/ Setelah 30 menit, ingatkan staf masuk untuk mengganti piring</span></p><button class="btn btn-light btn-small test-voice" id="testVoice" type="button">测试提示音和语音 / Uji nada & suara</button></div><div class="clock" id="now"></div></section>
     <section class="stats" aria-label="服务概览">
       <div class="stat"><span>计时中的包厢<small class="id">Ruang VIP berjalan</small></span><strong id="activeCount">0</strong></div>
@@ -99,11 +110,13 @@
     <section class="history"><details><summary>今日完成记录 <span class="id-inline">/ Catatan selesai hari ini</span> <span id="historyCount"></span></summary><div class="history-list" id="historyList"></div></details></section>
     <div class="footer-note"><span>ⓘ</span><div><b>提醒设置 / Pengaturan pengingat：</b>到时会播报包厢号、播放四连提示音并重复提醒，直到确认换碟。请先测试提示音和语音，并保持页面打开、iPad 音量开启；计时期间页面会尝试保持屏幕点亮。<span class="id">Saat waktunya tiba, nomor ruang VIP akan disebutkan, nada peringatan berbunyi empat kali, lalu diulangi sampai penggantian piring dikonfirmasi. Uji nada dan suara terlebih dahulu, biarkan halaman terbuka, dan aktifkan volume iPad. Layar akan berusaha tetap menyala selama timer berjalan.</span></div></div>
     </details>
-    <section class="booking-panel" aria-labelledby="bookingTitle">
+    <section class="booking-panel" data-floor-only="upstairs" aria-labelledby="bookingTitle">
       <div class="booking-heading"><div><h3 id="bookingTitle">包厢预定<small class="id">Reservasi ruang VIP</small></h3><p>按所选日期显示包厢预定（帝力时间） / Reservasi berdasarkan tanggal yang dipilih (waktu Dili)</p></div><strong id="bookingCount">读取中… / Memuat…</strong></div>
       <label class="booking-date" for="bookingDate">预定日期 / Tanggal reservasi <input type="date" id="bookingDate" required></label>
       <div id="bookingRooms" class="booking-rooms bell-booking-detail" aria-live="polite"></div>
       <div id="bookingStatus" class="booking-status" role="status">正在连接共享预定表…</div>
+    </section>
+    <div class="manager-entry">
       <details class="booking-admin"><summary>管理员登录 / Masuk administrator</summary>
         <p class="booking-help">管理员用账号和 PIN 登录。同一浏览器的标签页共用管理员登录。员工仍可查看预订。<small class="id">Administrator masuk dengan nama pengguna dan PIN. Tab di peramban yang sama memakai sesi administrator yang sama. Staf tetap dapat melihat reservasi.</small></p>
         <form id="managerAuthForm" class="manager-auth">
@@ -112,19 +125,22 @@
           <button class="btn btn-primary" type="submit">登录 / Masuk</button>
         </form>
         <div class="manager-session" id="managerSession" hidden><span id="managerSessionLabel"></span><button class="btn btn-light" id="managerSignout" type="button">退出管理员 / Keluar admin</button></div>
+        <p id="manager-auth-status" role="status"></p>
       </details>
-    </section>
+    </div>
     <details id="room-manager" hidden>
       <summary id="room-manager-heading">历史记录与复查 / Riwayat dan pemeriksaan</summary>
       <label>日期（帝力） / Tanggal (Dili) <input id="room-review-day" type="date" required></label>
-      <p>按帝力日期查询，00:00 换日。按开台日期归档，未开计时的按离场日期归档。<small lang="id">Tanggal Dili berganti pukul 00.00. Catatan mengikuti tanggal mulai layanan, atau tanggal tamu pergi jika timer tidak dimulai.</small></p>
+      <p data-floor-only="upstairs">按帝力日期查询，00:00 换日。按开台日期归档，未开计时的按离场日期归档。<small lang="id">Tanggal Dili berganti pukul 00.00. Catatan mengikuti tanggal mulai layanan, atau tanggal tamu pergi jika timer tidak dimulai.</small></p>
+      <p data-floor-only="downstairs">按帝力拍照日期查询，00:00 换日。<small lang="id">Catatan mengikuti tanggal foto di Dili dan berganti pukul 00.00.</small></p>
       <p id="room-metrics" role="status"></p>
       <div id="room-audit"></div>
     </details>
+    </div>
   </main>
   <div class="toast" id="toast" role="status"></div>
   <script src="./supabase.js"></script>
-  <script src="./bell.js?v=20261205-departure"></script>
+  <script src="./bell.js?v=20261209-floors"></script>
   <script>
     (()=>{
       const KEY='meet-room-service-v1', STARTS_KEY='meet-room-start-log-v1', LIMIT=30*60*1000, HISTORY_DAYS=3;
@@ -319,13 +335,13 @@
       }
       async function signIn(e){
         e.preventDefault();
-        const input=$('managerPassword'),button=e.currentTarget.querySelector('button[type=submit]');
+        const input=$('managerPassword'),button=e.currentTarget.querySelector('button[type=submit]'),status=$('manager-auth-status');
         button.disabled=true;
-        cn('正在登录… / Sedang masuk…');
+        status.textContent='正在登录… / Sedang masuk…';
         try{
           await window.meetBell.managerLogin($('managerUsername').value,input.value);
-          cn('管理员已登录 / Administrator masuk');
-        }catch(error){err(managerErrors[error.message]||managerErrors.unavailable);}
+          status.textContent='管理员已登录 / Administrator masuk';
+        }catch(error){status.textContent=managerErrors[error.message]||managerErrors.unavailable;}
         finally{input.value='';button.disabled=false;}
       }
       function selectBookingDate(date){
@@ -351,7 +367,10 @@
           if(dateInput.value!==selectedDate)selectBookingDate(dateInput.value);
         });
         $('managerAuthForm').addEventListener('submit',signIn);
-        $('managerSignout').addEventListener('click',async()=>{await window.meetBell.managerLogout();cn('已退出管理员登录 / Anda telah keluar.');});
+        $('managerSignout').addEventListener('click',async()=>{
+          await window.meetBell.managerLogout();
+          $('manager-auth-status').textContent='已退出管理员登录 / Anda telah keluar.';
+        });
         render();
         if(!window.supabase||!window.supabase.createClient){err('同步组件未加载；计时提醒仍可使用，请联网后刷新以查看预定。 / Komponen sinkronisasi gagal dimuat. Timer tetap berfungsi. Segarkan saat online.');return}
         client=window.supabase.createClient(SUPABASE_URL,SUPABASE_PUBLISHABLE_KEY,{auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false}});

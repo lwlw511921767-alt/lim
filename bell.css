@@ -32,6 +32,32 @@
 @media (max-width: 44rem) { #room-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 
 [hidden] { display: none !important; }
+
+#floor-work:not([data-floor="upstairs"]) [data-floor-only="upstairs"],
+#floor-work:not([data-floor="downstairs"]) [data-floor-only="downstairs"] { display: none !important; }
+#floor-picker { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .65rem; margin-bottom: 1rem; }
+#floor-picker button {
+  min-height: 4rem; padding: .65rem .5rem; border-radius: .75rem; border: 1px solid #aabdb2;
+  background: #fffefa; color: var(--green); font-size: 1.1rem; font-weight: 750;
+}
+#floor-picker button[aria-pressed="true"] { background: var(--green); color: white; border-color: var(--green); }
+#floor-picker small, #table-board small { display: block; font-size: .875rem; font-weight: 500; }
+#table-board h2 { margin-bottom: .25rem; }
+#table-board p { margin-top: .35rem; }
+#table-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.5rem), 1fr)); gap: .7rem; }
+#table-grid .room-tile { min-height: 6.35rem; align-content: center; }
+#table-grid .room-tile:disabled { opacity: .57; cursor: default; }
+#table-grid .room-tile strong { white-space: nowrap; }
+#table-connection[data-error] { color: #981d26; font-weight: 700; }
+.manager-entry { margin-top: 1.15rem; }
+#room-photo-form .actions { display: flex; align-items: end; flex-wrap: wrap; gap: .55rem .8rem; }
+#room-photo-form button {
+  min-height: 2.75rem; padding: .5rem .8rem; border: 1px solid #1e513c; border-radius: .6rem;
+  background: #1e513c; color: white; font-weight: 700;
+}
+#room-photo-form button.light { background: white; color: #1e513c; }
+#room-photo-form button:disabled { opacity: .58; cursor: wait; }
+[data-floor="downstairs"] #room-photo-form, [data-floor="downstairs"] #room-manager-heading { scroll-margin-top: 1rem; }
 #room-grid { margin-top: -.55rem; }
 .room-tile, #room-detail button, #bell-login button, #bell-tools button {
   min-height: 2.75rem; border: 1px solid #1e513c; border-radius: .55rem;

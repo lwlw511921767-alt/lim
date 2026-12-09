@@ -3,6 +3,10 @@
 (() => {
   const $ = id => document.getElementById(id);
   const rooms = ['111', '333', '666', '777', '888', '999'];
+  const tables = ['1', '2', '3', '5', '6', '7', '8'];
+  const floorPicker = $('floor-picker'), floorWork = $('floor-work'), tableGrid = $('table-grid');
+  const downstairsPath = '/downstairs';
+  let floor = '', photoTable = '', tableVisits = [], tableDay = '', tableReady = false, tableRequest = 0;
   const diliDay = new Intl.DateTimeFormat('sv-SE', {timeZone:'Asia/Dili', year:'numeric', month:'2-digit', day:'2-digit'});
   const hour = new Intl.DateTimeFormat('en-GB', {timeZone:'Asia/Dili', hour:'2-digit', minute:'2-digit', hourCycle:'h23'});
   const labels = {
@@ -344,7 +348,7 @@
     if (response.status === 401) {
       if (session.role === 'manager') {
         forgetManager(session);
-        if (!path && !options?.method && retryBoard) return request(path, options, false);
+        if ((!path || path === downstairsPath) && !options?.method && retryBoard) return request(path, options, false);
       } else if (session === staffSession) {
         const stored = parseSession(localValue(staffSessionKey), 'staff');
         if (live(stored) && stored.token !== session.token) staffSession = stored;
@@ -364,6 +368,42 @@
 
   function todaysVisits(now = Date.now() + nowOffset) {
     return isCurrentDay(now) ? visits.filter(visit => visit.day === workDay) : [];
+  }
+
+  function renderTables() {
+    const available = tableAvailable();
+    for (const tile of tableGrid.children) {
+      const count = available ? tableVisits.filter(visit => visit.day === tableDay && visit.room === tile.dataset.table).length : 0;
+      tile.disabled = !available || saving;
+      tile.dataset.tone = count ? 'service' : 'free';
+      tile.setAttribute('aria-pressed', String(photoTable === tile.dataset.table));
+      tile.children[1].textContent = count ? `今日已拍 ${count} 次` : '点此拍照';
+      tile.children[2].textContent = count ? `${count} foto hari ini` : 'Ketuk untuk foto';
+    }
+  }
+
+  function tableAvailable(now = Date.now() + nowOffset) {
+    return tableReady && tableDay === diliDay.format(now);
+  }
+
+  async function refreshTables() {
+    if (floor !== 'downstairs') return;
+    const number = ++tableRequest, connection = $('table-connection');
+    try {
+      const data = await request(downstairsPath);
+      if (number !== tableRequest || floor !== 'downstairs') return;
+      tableVisits = data.visits;
+      tableDay = data.today;
+      tableReady = true;
+      connection.textContent = `已同步 ${hour.format(data.now)} / Tersinkron`;
+      connection.removeAttribute('data-error');
+    } catch (error) {
+      if (number !== tableRequest || floor !== 'downstairs') return;
+      tableReady = false;
+      connection.textContent = errors[error.message] || errors.unavailable;
+      connection.setAttribute('data-error', '');
+    }
+    renderTables();
   }
 
   function completedBooking(workingVisits, room, reservation, day) {
@@ -563,11 +603,11 @@
           clearAudit();
         }
       }
-      if (pendingPhoto && !todaysVisits().some(v => v.id === pendingPhoto && v.photoAt === null)) {
+      if (pendingPhoto && !photoTable && !todaysVisits().some(v => v.id === pendingPhoto && v.photoAt === null)) {
         closePhoto();
       }
       renderRooms();
-      if (data.manager) await loadReview();
+      await Promise.all([refreshTables(), data.manager && loadReview()]);
     } catch (error) {
       if (number !== fetchNumber) return;
       ready = false;
@@ -577,6 +617,7 @@
         loaded = false;
         visits = [];
         workDay = '';
+        tableReady = false;
         historyPanel.open = false;
         historyPanel.hidden = dailyRecords.hidden = true;
         closePhoto();
@@ -585,6 +626,7 @@
       connection.textContent = errors[error.message] || errors.unavailable;
       connection.setAttribute('data-error', '');
       renderRooms();
+      if (floor === 'downstairs') await refreshTables();
     }
   }
 
@@ -633,7 +675,56 @@
       pickRoom('');
     } else renderRooms();
   });
-  window.addEventListener('hashchange', () => pickRoom(location.hash.slice(1)));
+  function pickFloor(next) {
+    if (saving || floor === next) return;
+    closePhoto();
+    floor = next;
+    floorWork.dataset.floor = floor;
+    floorWork.hidden = !floor;
+    for (const button of floorPicker.querySelectorAll('button')) {
+      button.setAttribute('aria-pressed', String(button.dataset.floor === floor));
+    }
+    feedback('');
+    resetHistory();
+    renderTables();
+    if (floor === 'downstairs') void refreshTables();
+    if (floor) void loadReview();
+  }
+
+  function applyLocation() {
+    const target = location.hash.slice(1);
+    if (target === 'downstairs') pickFloor('downstairs');
+    else if (target === 'upstairs' || rooms.includes(target)) {
+      pickFloor('upstairs');
+      pickRoom(target);
+    } else pickFloor('');
+  }
+  floorPicker.addEventListener('click', event => {
+    const button = event.target.closest('[data-floor]');
+    if (!button || saving) return;
+    const next = button.dataset.floor;
+    const hash = next === 'upstairs' && selected ? selected : next;
+    history.replaceState(null, '', '#' + hash);
+    pickFloor(next);
+  });
+  window.addEventListener('hashchange', applyLocation);
+  for (const table of tables) {
+    const tile = element('button');
+    tile.type = 'button';
+    tile.className = 'room-tile';
+    tile.dataset.table = table;
+    tile.disabled = true;
+    const translation = element('small');
+    translation.lang = 'id';
+    tile.append(element('strong', table + '号桌'), element('span'), translation);
+    tableGrid.append(tile);
+  }
+  tableGrid.addEventListener('click', event => {
+    const button = event.target.closest('button[data-table]');
+    if (!button || button.disabled || saving || !requireEmployee()) return;
+    showRoomCamera(crypto.randomUUID(), button.dataset.table, true);
+    renderTables();
+  });
 
   function requireEmployee() {
     const name = employee.value.trim();
@@ -644,12 +735,12 @@
     return name;
   }
 
-  async function act(data, done) {
+  async function act(data, done, path = '') {
     if (saving) return false;
     saving = true;
     renderRooms();
     try {
-      await request('', {
+      await request(path, {
         method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(data),
       });
       feedback(done);
@@ -664,11 +755,14 @@
     }
   }
 
-  function showRoomCamera(visit, room) {
+  function showRoomCamera(visit, room, downstairs = false) {
     closePhoto();
     pendingPhoto = visit;
+    photoTable = downstairs ? room : '';
     photoPanel.hidden = false;
-    $('room-photo-title').textContent = `包厢 ${room} · 离场拍照 / Foto meja VIP ${room}`;
+    $('room-photo-title').textContent = downstairs
+      ? `楼下 ${room}号桌 · 离场拍照 / Foto meja ${room} · Lantai bawah`
+      : `包厢 ${room} · 离场拍照 / Foto meja VIP ${room}`;
     openCamera();
     photoPanel.scrollIntoView({block:'start'});
   }
@@ -721,10 +815,12 @@
 
   function closePhoto() {
     pendingPhoto = null;
+    photoTable = '';
     photoPanel.hidden = cameraRetry.hidden = true;
     stopCamera();
     discardStill();
     cameraMessage('');
+    renderTables();
   }
 
   function cameraStopped(message, error = false) {
@@ -812,19 +908,25 @@
   $('room-photo-cancel').addEventListener('click', () => { if (!saving) closePhoto(); });
   photoForm.addEventListener('submit', async event => {
     event.preventDefault();
-    if (!pendingPhoto || !capturedPhoto || saving || !isCurrentDay()) return;
+    if (!pendingPhoto || !capturedPhoto || saving || !(photoTable ? tableAvailable() : isCurrentDay())) return;
     const name = requireEmployee(), body = capturedPhoto, id = pendingPhoto, room = selected;
+    const table = photoTable;
     if (!name) return;
     saving = true;
     cameraUpload.disabled = cameraRetry.disabled = true;
     renderRooms();
+    renderTables();
     feedback('正在上传照片… / Mengunggah foto…');
     try {
-      await request('/' + id + '/photo', {
-        method:'PUT', headers:{'Content-Type':'image/jpeg','X-Room-Employee':encodeURIComponent(name)}, body,
+      const headers = {'Content-Type':'image/jpeg','X-Room-Employee':encodeURIComponent(name)};
+      if (table) headers['X-Room-Table'] = table;
+      await request((table ? downstairsPath : '') + '/' + id + '/photo', {
+        method:'PUT', headers, body,
       });
       closePhoto();
-      feedback(`包厢 ${room} 照片已同步，可以清台。 / Foto VIP ${room} tersinkron. Meja boleh dibersihkan.`);
+      feedback(table
+        ? `楼下 ${table}号桌照片已同步，可以清台。 / Foto meja ${table} tersinkron. Meja boleh dibersihkan.`
+        : `包厢 ${room} 照片已同步，可以清台。 / Foto VIP ${room} tersinkron. Meja boleh dibersihkan.`);
     } catch (error) {
       feedback(errors[error.message] || errors.unavailable, true);
       if (capturedPhoto) {
@@ -835,26 +937,30 @@
       saving = false;
       await refresh();
       renderRooms();
+      renderTables();
     }
   });
 
-  function auditEntry(visit) {
+  function auditEntry(visit, downstairs) {
     const item = element('article');
     item.className = 'room-audit-item';
     const heading = element('div');
     heading.className = 'room-audit-heading';
-    heading.append(element('h3', 'VIP ' + visit.room));
-    const plate = visit.changedAt
-      ? (visit.changedAt <= visit.dueAt ? '通过 · 按时换碟 / Lulus · Tepat waktu' : '已换碟 · 超时 / Piring diganti · Terlambat')
-      : !visit.startedAt ? '未启动计时 / Timer tidak dimulai'
-        : visit.departedAt && visit.departedAt < visit.dueAt ? '未到换碟时间已离场 / Tamu pergi sebelum jadwal'
-          : '未换碟 / Piring belum diganti';
-    heading.append(element('strong', plate));
+    const title = downstairs ? `楼下 ${visit.room}号桌 / Meja ${visit.room}` : 'VIP ' + visit.room;
+    heading.append(element('h3', title));
+    if (!downstairs) {
+      const plate = visit.changedAt
+        ? (visit.changedAt <= visit.dueAt ? '通过 · 按时换碟 / Lulus · Tepat waktu' : '已换碟 · 超时 / Piring diganti · Terlambat')
+        : !visit.startedAt ? '未启动计时 / Timer tidak dimulai'
+          : visit.departedAt && visit.departedAt < visit.dueAt ? '未到换碟时间已离场 / Tamu pergi sebelum jadwal'
+            : '未换碟 / Piring belum diganti';
+      heading.append(element('strong', plate));
+    }
     item.append(heading);
     if (visit.startedAt) item.append(element('p', `开计时 / Mulai ${hour.format(visit.startedAt)} · ${visit.startedBy} · 应换 / Jadwal ${hour.format(visit.dueAt)}`));
     if (visit.changedAt) item.append(element('p', `换碟 / Ganti piring ${hour.format(visit.changedAt)} · ${visit.changedBy}`));
-    if (visit.departedAt) item.append(element('p', `离场 / Tamu pergi ${hour.format(visit.departedAt)} · ${visit.departedBy}`));
-    if (!visit.departedAt) item.append(element('p','未登记离场 / Kepergian belum tercatat'));
+    if (!downstairs && visit.departedAt) item.append(element('p', `离场 / Tamu pergi ${hour.format(visit.departedAt)} · ${visit.departedBy}`));
+    if (!downstairs && !visit.departedAt) item.append(element('p','未登记离场 / Kepergian belum tercatat'));
     if (!visit.photoAt) {
       item.append(element('p','未拍照 / Belum difoto'));
       return item;
@@ -866,14 +972,14 @@
       if (!photoDetails.open || image.src || image.dataset.loading) return;
       image.dataset.loading = '1';
       try {
-        const blob = await request('/' + visit.id + '/photo', {photo:true});
+        const blob = await request((downstairs ? downstairsPath : '') + '/' + visit.id + '/photo', {photo:true});
         if (!image.isConnected) return;
         image.src = URL.createObjectURL(blob);
         photoURLs.add(image.src);
       } catch { feedback(errors.unavailable, true); }
       finally { delete image.dataset.loading; }
     });
-    image.alt = 'VIP ' + visit.room + ' 桌面照片 / Foto meja';
+    image.alt = title + ' · 桌面照片 / Foto meja';
     image.loading = 'lazy';
     photoDetails.append(image);
     const label = element('label', '光盘检查 / Sisa makanan ');
@@ -899,17 +1005,18 @@
     $('room-metrics').textContent = '';
   }
   async function loadReview() {
-    const day = reviewDate.value;
-    if (!day || !reviewDate.validity.valid || historyPanel.hidden || !historyPanel.open || reviewPending === day) return;
+    const day = reviewDate.value, viewing = floor, pending = viewing + ':' + day;
+    if (!viewing || !day || !reviewDate.validity.valid || historyPanel.hidden || !historyPanel.open || reviewPending === pending) return;
     const requestId = ++reviewRequest;
-    reviewPending = day;
-    const stillVisible = () => requestId === reviewRequest && reviewDate.value === day && !historyPanel.hidden && historyPanel.open;
+    reviewPending = pending;
+    const downstairs = viewing === 'downstairs';
+    const stillVisible = () => requestId === reviewRequest && floor === viewing && reviewDate.value === day && !historyPanel.hidden && historyPanel.open;
     const audit = $('room-audit');
     const metrics = $('room-metrics');
     try {
-      const data = await request('?day=' + encodeURIComponent(day));
+      const data = await request((downstairs ? downstairsPath : '') + '?day=' + encodeURIComponent(day));
       if (!stillVisible()) return;
-      const key = JSON.stringify([day, data.visits]);
+      const key = JSON.stringify([viewing, day, data.visits]);
       if (key === reviewKey) return;
       clearAudit();
       reviewKey = key;
@@ -919,8 +1026,9 @@
       const missing = rows.filter(v => v.departedAt && !v.photoAt).length;
       const pending = rows.filter(v => v.photoAt && !v.review).length;
       const rate = checked ? Math.round(clear / checked * 100) + '%' : '—';
-      metrics.textContent = `光盘率 / Tingkat tanpa sisa ${rate} · 已检查 / Diperiksa ${checked} · 待检查 / Belum diperiksa ${pending} · 待拍照 / Perlu foto ${missing}`;
-      audit.replaceChildren(...(rows.length ? rows.map(auditEntry) : [element('p','当天暂无记录 / Belum ada catatan.')]));
+      metrics.textContent = `光盘率 / Tingkat tanpa sisa ${rate} · 已检查 / Diperiksa ${checked} · 待检查 / Belum diperiksa ${pending}`
+        + (downstairs ? ` · 已拍照 / Sudah difoto ${rows.length}` : ` · 待拍照 / Perlu foto ${missing}`);
+      audit.replaceChildren(...(rows.length ? rows.map(visit => auditEntry(visit, downstairs)) : [element('p','当天暂无记录 / Belum ada catatan.')]));
       for (const select of audit.querySelectorAll('select')) select.disabled = saving;
     } catch {
       if (!stillVisible()) return;
@@ -954,7 +1062,8 @@
     const select = event.target.closest('select[data-review]');
     if (!select || !select.value) return;
     reviewKey = '';
-    act({action:'review', id:select.dataset.review, review:select.value}, '光盘检查结果已同步。 / Hasil pemeriksaan tersinkron.');
+    act({action:'review', id:select.dataset.review, review:select.value}, '光盘检查结果已同步。 / Hasil pemeriksaan tersinkron.',
+      floor === 'downstairs' ? downstairsPath : '');
   });
 
   const sound = $('room-sound');
@@ -1009,8 +1118,9 @@
       if (!activeManager()) void refresh();
     }
     const local = Date.now(), now = local + nowOffset;
-    if (pendingPhoto && !isCurrentDay(now) && !saving) closePhoto();
+    if (pendingPhoto && !saving && (photoTable ? tableDay !== diliDay.format(now) : !isCurrentDay(now))) closePhoto();
     renderRooms();
+    if (floor === 'downstairs') renderTables();
     const waiting = todaysVisits(now).filter(v => v.departedAt === null && v.changedAt === null);
     if (ready && waiting.length && !document.hidden && navigator.wakeLock && !wakeLock && !wakePending) {
       wakePending = true;
@@ -1034,7 +1144,7 @@
       lastAlarm = local;
     }
   }
-  pickRoom(location.hash.slice(1));
+  applyLocation();
   refresh();
   window.setInterval(tick, 1000);
   window.setInterval(() => { if (!document.hidden) refresh(); }, 5000);
