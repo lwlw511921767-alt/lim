@@ -18,7 +18,7 @@
     @media(max-width:720px){.booking-rooms{grid-template-columns:repeat(3,minmax(0,1fr))}.manager-auth{grid-template-columns:1fr 1fr}.manager-auth .btn{width:100%}.booking-heading{flex-direction:column;gap:5px}}.shell{padding:22px 16px 40px}.top{align-items:flex-start}.top-right{font-size:11px}.top-right .live-dot{font-size:13px}.intro{align-items:flex-start;flex-direction:column}.stats{grid-template-columns:repeat(2,1fr);gap:8px}.stat{padding:12px}.stat strong{font-size:21px}.composer{grid-template-columns:1fr}.composer .btn{width:100%}.cards{grid-template-columns:1fr}.timer{font-size:29px}.history-item{flex-direction:column;gap:4px}}
     .booking-date{display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px;margin:0 0 14px;font-size:13px;font-weight:650}.booking-date input{min-height:44px;width:auto;max-width:100%;font:inherit}
   </style>
-  <link rel="stylesheet" href="./bell.css?v=20261212-plate-rounds">
+  <link rel="stylesheet" href="./bell.css?v=20261212-plate-count-only">
   <link rel="manifest" href="./manifest.webmanifest">
 </head>
 <body>
@@ -83,13 +83,11 @@
         <form>
           <h3 id="room-photo-title"></h3>
           <fieldset id="room-plate-fields" hidden disabled>
-            <legend>每位只记本轮最终结果，未接触座位不计。<small lang="id">Catat satu hasil akhir per orang. Jangan hitung kursi yang belum dilayani.</small></legend>
-            <div class="room-plate-counts">
-              <label>实际换碟 <small lang="id">Piring diganti</small><input name="changedCount" type="number" inputmode="numeric" min="0" step="1" placeholder="0" required></label>
-              <label>仅递净碟 <small lang="id">Hanya diberi piring bersih</small><input name="servedCount" type="number" inputmode="numeric" min="0" step="1" placeholder="0" required></label>
-              <label>明确说不用 <small lang="id">Menolak</small><input name="declinedCount" type="number" inputmode="numeric" min="0" step="1" placeholder="0" required></label>
-            </div>
-            <p>实际换碟人数大于 0 时，现场拍净碟和桌面，避开客人脸。<small lang="id">Jika ada piring yang diganti, foto langsung piring bersih dan meja. Hindari wajah tamu.</small></p>
+            <label class="room-plate-count">
+              实际换碟人数 <small lang="id">Jumlah tamu yang piringnya diganti</small>
+              <input id="room-plate-count" name="changedCount" type="number" inputmode="numeric" min="1" step="1" required>
+            </label>
+            <p>净碟先到，旧碟后收。放好净碟再计数拍照。现场拍下净碟和桌面，避开客人脸。拍照后才能保存。<small lang="id">Letakkan piring bersih dulu, lalu ambil piring lama. Hitung dan ambil foto setelah piring bersih diletakkan. Foto langsung piring bersih dan meja. Hindari wajah tamu. Simpan setelah mengambil foto.</small></p>
           </fieldset>
           <p id="room-camera-status" role="status"></p>
           <video id="room-camera-video" autoplay muted playsinline aria-label="现场相机预览 / Pratinjau kamera langsung" hidden></video>
@@ -153,7 +151,7 @@
   </main>
   <div class="toast" id="toast" role="status"></div>
   <script src="./supabase.js"></script>
-  <script src="./bell.js?v=20261212-plate-rounds"></script>
+  <script src="./bell.js?v=20261212-plate-count-only"></script>
   <script>
     (()=>{
       const KEY='meet-room-service-v1', STARTS_KEY='meet-room-start-log-v1', LIMIT=30*60*1000, HISTORY_DAYS=3;
