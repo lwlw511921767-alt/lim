@@ -19,6 +19,9 @@
     conflict:'其他设备已更新，请查看最新状态。 / Data sudah diubah. Lihat status terbaru.',
     name_required:'请先选择姓名，第一次使用请选择新增员工。 / Pilih nama atau tambahkan staf baru.',
     image:'照片无法保存，请重拍。 / Foto tidak dapat disimpan. Ambil ulang.',
+    plate_already_completed:'本桌已完成换碟。 / Penggantian piring meja ini sudah selesai.',
+    plate_round_required:'请刷新页面后登记换碟人数及照片。 / Muat ulang halaman sebelum mencatat jumlah dan foto.',
+    plate_count_required:'请输入实际换碟人数。 / Masukkan jumlah tamu yang piringnya diganti.',
     plate_photo_required:'请先现场拍换碟凭证。 / Ambil foto penggantian piring terlebih dahulu.',
     plate_draft:'本机无法保存草稿，保持此页打开，稍后重试。 / Draf tidak dapat disimpan. Biarkan halaman terbuka lalu coba lagi.',
     forbidden:'这个入口需要管理权限。 / Akses manajer diperlukan.',
@@ -425,9 +428,12 @@
       visit.departedAt >= earliestDeparture);
   }
 
+  function plateCompleteAt(visit) {
+    return visit.changedAt ?? visit.plateRounds?.[0]?.at ?? null;
+  }
+
   function plateDueAt(visit) {
-    return platePilot && Array.isArray(visit.plateRounds) ? visit.nextPlateDueAt
-      : visit.changedAt == null ? visit.dueAt : null;
+    return visit.departedAt === null && plateCompleteAt(visit) === null ? visit.dueAt : null;
   }
 
   function describeState(room, workingVisits = todaysVisits(), now = Date.now() + nowOffset) {
@@ -435,7 +441,7 @@
     const photos = workingVisits.filter(v => v.room === room && v.departedAt !== null && v.photoAt === null);
     const dueAt = current ? plateDueAt(current) : null;
     const plates = Number.isFinite(dueAt) && dueAt <= now;
-    const state = plates ? 'plates' : photos.length ? 'photo' : current ? current.changedAt && !platePilot ? 'changed' : 'service' : 'free';
+    const state = plates ? 'plates' : photos.length ? 'photo' : current ? plateCompleteAt(current) !== null ? 'changed' : 'service' : 'free';
     return {current, photos, plates, state, dueAt};
   }
 
@@ -544,10 +550,10 @@
       const section = element('article');
       section.className = 'room-task';
       section.dataset.tone = plates ? 'plates' : 'service';
-      const label = plates ? labels.plates : current.changedAt && !platePilot ? labels.changed : labels.service;
+      const label = plates ? labels.plates : plateCompleteAt(current) !== null ? labels.changed : labels.service;
       section.append(fixedLabel('h3', ...label));
-      if (dueAt == null && current.changedAt) {
-        section.append(element('p', `换碟时间 / Waktu ganti piring ${hour.format(current.changedAt)}`));
+      if (dueAt == null && plateCompleteAt(current) !== null) {
+        section.append(element('p', `换碟时间 / Waktu ganti piring ${hour.format(plateCompleteAt(current))}`));
       } else if (Number.isFinite(dueAt)) {
         const mins = Math.ceil(Math.abs(dueAt - now) / 60_000);
         section.append(element('p', plates
@@ -559,15 +565,15 @@
       const depart = actionButton('离场并拍照','Tamu pergi, ambil foto','depart',current.id,!plates && !photoFirst);
       if (plates) {
         actions.append(platePilot
-          ? actionButton('登记本轮换碟','Catat hasil penggantian piring','plate-round',current.id,!photoFirst)
+          ? actionButton('登记换碟','Catat hasil penggantian piring','plate-round',current.id,!photoFirst)
           : actionButton('确认已换碟','Sudah ganti piring','change',current.id,!photoFirst));
         extras.push(depart, actionButton('延后提醒 5 分钟','Tunda bunyi 5 menit','snooze',current.id));
       } else {
         if (photoFirst) extras.push(depart);
         else actions.append(depart);
         if (platePilot && Number.isFinite(dueAt)) {
-          extras.push(actionButton('提前登记本轮','Catat putaran ini lebih awal','plate-round',current.id));
-        } else if (!current.changedAt) {
+          extras.push(actionButton('提前登记换碟','Catat penggantian piring lebih awal','plate-round',current.id));
+        } else if (!platePilot && Number.isFinite(dueAt)) {
           extras.push(actionButton('提前确认已换碟','Piring sudah diganti lebih awal','change',current.id));
         }
       }
@@ -626,11 +632,16 @@
         }
       }
       const currentPlate = plateDraft && todaysVisits().find(v => v.id === plateDraft.visit);
-      if (currentPlate?.plateRounds?.some(round => round.id === plateDraft.id)) {
+      if (plateDraft && (!currentPlate || currentPlate.departedAt !== null || plateCompleteAt(currentPlate) !== null)) {
         const draft = plateDraft;
+        const confirmed = currentPlate?.plateRounds?.some(round => round.id === draft.id);
         closePhoto();
-        void clearPlateDraft(draft);
-        feedback('本轮换碟已同步。 / Catatan penggantian piring sudah tersinkron.');
+        if (confirmed) {
+          void clearPlateDraft(draft);
+          feedback('本桌换碟已同步。 / Catatan penggantian piring sudah tersinkron.');
+        } else {
+          feedback('本桌已完成换碟或已离场，请查看最新状态。 / Penggantian piring sudah selesai atau tamu telah pergi.');
+        }
       }
       if (pendingPhoto && !plateDraft && !photoTable && !todaysVisits().some(v => v.id === pendingPhoto && v.photoAt === null)) {
         closePhoto();
@@ -892,7 +903,7 @@
   function updatePlateForm() {
     if (!plateDraft) return;
     cameraUpload.hidden = false;
-    cameraUpload.textContent = plateDraft.attempted ? '重试提交 / Coba kirim lagi' : '保存本轮 / Simpan putaran';
+    cameraUpload.textContent = plateDraft.attempted ? '重试提交 / Coba kirim lagi' : '保存换碟 / Simpan penggantian piring';
     cameraUpload.disabled = saving || !validPlateCount(plateDraft.counts[0]) || !plateDraft.photo;
     plateCountInput.readOnly = plateDraft.attempted || saving;
     cameraRetry.disabled = saving || plateDraft.attempted;
@@ -908,15 +919,21 @@
   }
 
   async function showPlateForm(visit, name) {
+    if (plateCompleteAt(visit) !== null || visit.departedAt !== null) return;
     closePhoto();
     pendingPhoto = visit.id;
-    const round = (visit.plateRounds?.at(-1)?.round ?? 0) + 1;
+    const round = 1;
     const key = visit.id + ':' + round;
     const day = visit.day;
     let stored;
     try { stored = await plateTransaction('readonly', store => store.get(key)); }
     catch { if (pendingPhoto === visit.id) feedback(errors.plate_draft, true); }
     if (pendingPhoto !== visit.id || selected !== visit.room || !isCurrentDay()) return;
+    const latest = todaysVisits().find(row => row.id === visit.id);
+    if (!latest || latest.departedAt !== null || plateCompleteAt(latest) !== null) {
+      closePhoto();
+      return;
+    }
     const current = stored || {key, day, visit:visit.id, round, employee:name, id:crypto.randomUUID(), counts:['','0','0'], photo:null, attempted:false};
     if (current.attempted && (!validPlateCount(current.counts[0]) || !current.photo)) {
       // The retired workflow could send a zero-count round. Never send it again.
@@ -930,7 +947,7 @@
     plateFields.disabled = plateFields.hidden = false;
     $('room-departure-instruction').hidden = true;
     photoPanel.hidden = false;
-    $('room-photo-title').textContent = `包厢 ${visit.room} · 第 ${round} 轮换碟 / VIP ${visit.room} · Putaran ${round}`;
+    $('room-photo-title').textContent = `包厢 ${visit.room} · 换碟 / VIP ${visit.room} · Ganti piring`;
     plateCountInput.value = current.counts[0];
     if (current.photo) loadStill(current.photo);
     else {
@@ -953,6 +970,12 @@
   async function submitPlate() {
     if (!plateDraft || saving || !isCurrentDay()) return;
     const draft = plateDraft;
+    const visit = todaysVisits().find(row => row.id === draft.visit);
+    if (!visit || visit.departedAt !== null || plateCompleteAt(visit) !== null) {
+      closePhoto();
+      feedback(errors.plate_already_completed, true);
+      return;
+    }
     if (!validPlateCount(draft.counts[0])) return;
     if (!draft.photo) {
       cameraMessage(errors.plate_photo_required, true);
@@ -978,7 +1001,7 @@
       closePhoto();
       feedback('本轮换碟已同步。 / Catatan penggantian piring sudah tersinkron.');
     } catch (error) {
-      if (error.message === 'conflict') feedback(errors.conflict, true);
+      if (error.message === 'conflict' || error.message === 'plate_already_completed') feedback(errors[error.message], true);
       else if (error.message === 'session') feedback(errors.session, true);
       if (draft === plateDraft) cameraMessage(error.message === 'conflict' ? errors.conflict
         : '草稿已保留，可以重试。 / Draf tersimpan. Coba kirim lagi.', true);
@@ -1069,6 +1092,7 @@
     plateFields.disabled = plateFields.hidden = true;
     $('room-departure-instruction').hidden = false;
     cameraUpload.textContent = '上传照片 / Unggah foto';
+    cameraUpload.disabled = cameraRetry.disabled = false;
     photoPanel.hidden = cameraRetry.hidden = true;
     stopCamera();
     discardStill();
