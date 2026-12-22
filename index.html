@@ -20,6 +20,16 @@
   </style>
   <link rel="stylesheet" href="./bell.css?v=20261218-plate-once">
   <link rel="manifest" href="./manifest.webmanifest">
+  <style>
+    #room-grid .min-price { font-size:.78rem; font-weight:750; line-height:1.35; border-top:1px solid currentColor; padding:.12rem .12rem 0; margin-top:.12rem; font-variant-numeric:tabular-nums; }
+    .min-policy { color:#51320c; background:#fff4d8; border-left:4px solid #b76a15; border-radius:.4rem; padding:.52rem .7rem; line-height:1.45; font-size:.9rem; margin:.42rem 0 .65rem; }
+    .min-policy b { display:block; white-space:pre-line; font-size:1rem; }
+    .min-policy span { display:block; }
+    .min-policy [lang="id"] { font-size:.86rem; }
+    .booking-card .min-policy { margin:0; font-weight:650; font-size:.87rem; }
+    #room-detail, #room-photo-form, #room-manager-heading { scroll-margin-top:var(--room-bar-offset,19rem); }
+    @media (max-height: 720px) { .room-workbar { position:static; } }
+  </style>
 </head>
 <body>
   <main class="shell">
@@ -73,6 +83,11 @@
     </section>
     <section id="room-detail" data-floor-only="upstairs" aria-labelledby="room-heading" hidden>
       <h2 id="room-heading" tabindex="-1"></h2>
+      <div id="min-policy" class="min-policy" hidden>
+        <b id="min-title"></b>
+        <span>预订或入座前先告知。菜品、酒水及加单按折后合计，不另收包厢费。不足可选楼下。</span>
+        <span lang="id">Sampaikan sebelum reservasi atau duduk. Makanan, minuman dan tambahan dihitung setelah diskon. Tanpa biaya ruang. Tawarkan lantai bawah.</span>
+      </div>
       <div id="room-visits"></div>
     </section>
     <details id="room-plate-today" data-floor-only="upstairs" hidden>
@@ -87,7 +102,7 @@
               实际换碟人数 <small lang="id">Jumlah tamu yang piringnya diganti</small>
               <input id="room-plate-count" name="changedCount" type="number" inputmode="numeric" min="1" step="1" required>
             </label>
-            <p>净碟先到，旧碟后收。放好净碟再计数拍照。现场拍下净碟和桌面，避开客人脸。拍照后才能保存。<small lang="id">Letakkan piring bersih dulu, lalu ambil piring lama. Hitung dan ambil foto setelah piring bersih diletakkan. Foto langsung piring bersih dan meja. Hindari wajah tamu. Simpan setelah mengambil foto.</small></p>
+            <p>净碟先到，旧碟后收。填实换人数，拍本桌换下来的旧碟。不要拍净碟、客人或用餐中的桌面。核对房号和桌次后保存。<small lang="id">Letakkan piring bersih dulu, lalu ambil piring lama. Catat jumlah tamu yang piringnya diganti. Foto hanya piring bekas yang diangkat dari meja ini. Jangan foto piring bersih, tamu atau meja saat tamu makan. Periksa nomor ruang dan sesi sebelum menyimpan.</small></p>
           </fieldset>
           <p id="room-camera-status" role="status"></p>
           <video id="room-camera-video" autoplay muted playsinline aria-label="现场相机预览 / Pratinjau kamera langsung" hidden></video>
@@ -225,8 +240,34 @@
       let client=null,bookings={},channel=null,channelDate='',busy=new Set(),renderedCard='';
       let arrivalColumnAvailable=true,guestColumnAvailable=false;
       let bookingRequest=0,bookingsReady=false,bookingsFailed=false;
+      // One minimum per room per visit. These reminders never modify billing or bookings.
+      const minimumByRoom = Object.freeze({'111':60,'333':60,'666':60,'777':100,'888':100,'999':100});
+      for (const tile of document.querySelectorAll('#room-grid [data-room]')) {
+        const amount=minimumByRoom[tile.dataset.room];
+        if (!amount) continue;
+        const badge=document.createElement('span');
+        badge.className='min-price';
+        badge.textContent='保底 / Min. $'+amount;
+        tile.append(badge);
+      }
+      const workbar=document.querySelector('.room-workbar');
+      if (window.ResizeObserver && workbar) {
+        new ResizeObserver(()=>{
+          const sticky=getComputedStyle(workbar).position==='sticky';
+          const height=sticky ? workbar.offsetHeight : 0;
+          document.documentElement.style.setProperty('--room-bar-offset',(height+8)+'px');
+        }).observe(workbar);
+      }
+      function showMinimum(room) {
+        const price=minimumByRoom[room];
+        $('min-policy').hidden=!price;
+        $('min-title').textContent=price
+          ? (price===60?'小包厢':'大包厢')+' · 每间每餐保底 $'+price+'\n'+'Min. $'+price+' per ruang per sesi'
+          : '';
+      }
       let selectedRoom = window.meetBell.selectedRoom();
-      window.meetBell.onRoomSelected(room => { selectedRoom=room; render(); });
+      showMinimum(selectedRoom);
+      window.meetBell.onRoomSelected(room => { selectedRoom=room; showMinimum(room); render(); });
       window.meetBell.onManagerChanged(render);
       window.meetBell.onBookingStatusChanged(render);
       const cn=message=>{status.textContent=message;status.classList.remove('error')};
@@ -252,7 +293,7 @@
             : `<div class="booking-arrival"><span>到店人数 / Jumlah tamu</span><strong>${window.meetBell.bookingGuestLabel(row.guest_count)}</strong></div>`):'';
           const state=saving?'保存中…':!bookingsReady?'—':reserved?'已预定 / Dipesan'
             :finished?(manager.canBook?'清除已完成预订 / Hapus reservasi selesai':'已离场 / Tamu sudah pergi'):'未预定 / Tersedia';
-          return `<div class="booking-card ${reserved?'reserved':''}"><button type="button" class="booking-room ${reserved?'reserved':''}" data-book-room="${room}" aria-pressed="${reserved}" ${!manager.canBook||saving||!bookingsReady?'disabled':''}><span class="room-number">${room}</span><span class="room-state">${state}</span></button>${arrival}${guests}</div>`;
+          return `<div class="booking-card ${reserved?'reserved':''}">${minimumByRoom[room] ? `<div class="min-policy">预订前告知 · 每间保底 $${minimumByRoom[room]}<span lang="id">Sampaikan sebelum reservasi · Min. $${minimumByRoom[room]} per ruang</span></div>` : ''}<button type="button" class="booking-room ${reserved?'reserved':''}" data-book-room="${room}" aria-pressed="${reserved}" ${!manager.canBook||saving||!bookingsReady?'disabled':''}><span class="room-number">${room}</span><span class="room-state">${state}</span></button>${arrival}${guests}</div>`;
         }).join('') : '<p>点顶部房号查看预订 / Ketuk nomor ruang untuk melihat reservasi.</p>';
         if(renderedCard!==card){roomsEl.innerHTML=card;renderedCard=card;}
         const form=$('managerAuthForm'),managerSession=$('managerSession');
